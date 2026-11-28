@@ -23,6 +23,7 @@ class Setting extends Model
         'delivery_rules', 'payment_rules', 'shipping_rules', 'order_packaging',
         'employees', 'fixed_expenses', 'fixed_costs_mode', 'estimated_monthly_revenue', 'orders_per_month', 'tax_percent', 'tax_fixed_monthly',
         'cash_opening_balance', 'cash_opening_date',
+        'abandoned_cart_reminder', 'abandoned_cart_hours', 'abandoned_cart_message',
     ];
 
     /** Saldo do caixa: só o dono vê, na tela Financeiro (GET settings serve a equipe toda). */
@@ -53,6 +54,8 @@ class Setting extends Model
         'tax_fixed_monthly' => 'decimal:2',
         'cash_opening_balance' => 'decimal:2',
         'cash_opening_date' => 'date:Y-m-d',
+        'abandoned_cart_reminder' => 'boolean',
+        'abandoned_cart_hours' => 'integer',
     ];
 
     /** Como a folha (+ imposto fixo mensal) entra no preço. Padrão "none": não muda preço de quem não escolheu. */

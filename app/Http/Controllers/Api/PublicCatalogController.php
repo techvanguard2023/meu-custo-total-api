@@ -362,6 +362,8 @@ class PublicCatalogController extends Controller
             ] : null,
             // Frete (Melhor Envio): o carrinho pede o CEP e mostra as opções quando a loja ligou e conectou a conta
             'shipping_quote' => app(\App\Services\ShippingQuotes::class)->available($company),
+            // Carrinho abandonado: com o lembrete ligado, o carrinho pede o WhatsApp (opcional) de quem não está logado
+            'cart_reminder' => \App\Services\AbandonedCarts::autoReminderOn($company),
             // Desconto por valor do pedido (Pro): não vale para itens que já estão em promoção
             'order_discount_tiers' => $volumePricing ? array_values($company->setting?->order_discount_tiers ?? []) : [],
             // Coleções de campanha (Natal, Réveillon...) ativas e com pelo menos um

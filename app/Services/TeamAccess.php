@@ -88,6 +88,8 @@ class TeamAccess
         ['DELETE', 'quotes/{quote}', []],
         ['*', 'quotes*', self::SALES],
         ['*', 'quote-requests*', self::SALES],
+        ['PUT', 'abandoned-carts/settings', []],
+        ['*', 'abandoned-carts*', self::SALES],
         ['*', 'customers*', self::SALES],
         ['*', 'product-reviews*', self::SALES],
         // Aprovação de arte: vendas manda a arte pro cliente (o termo da loja, em Configurações, é só do dono)

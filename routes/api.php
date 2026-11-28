@@ -5,6 +5,8 @@ use App\Http\Controllers\Api\AgendaController;
 use App\Http\Controllers\Api\DeliveryDatesController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashFlowController;
+use App\Http\Controllers\Api\AbandonedCartController;
+use App\Http\Controllers\Api\PublicCartController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerPortalController;
@@ -124,6 +126,10 @@ Route::prefix('v1')->group(function () {
     Route::get('/public/qr-codes/go', [QrCodeController::class, 'go'])->middleware('throttle:600,1');
     // Carrinho do catálogo aberto por um QR, enviado pelo WhatsApp (vai para as vendas do QR)
     Route::post('/public/catalog/{token}/qr-cart', [QrCodeController::class, 'cart'])->middleware('throttle:30,1');
+    // Carrinho abandonado: o catálogo guarda o carrinho enquanto o cliente escolhe (sem login, pela chave do navegador)
+    Route::put('/public/catalog/{token}/cart', [PublicCartController::class, 'sync'])->middleware('throttle:60,1');
+    Route::post('/public/catalog/{token}/cart/sent', [PublicCartController::class, 'sent'])->middleware('throttle:30,1');
+    Route::get('/public/catalog/{token}/cart/{key}', [PublicCartController::class, 'show'])->middleware('throttle:30,1');
     Route::post('/public/qr/{slug}/{code}/click', [DisplayQrController::class, 'click'])->middleware('throttle:60,1');
 
     // Área do parceiro (loja com expositor): mesmo login por código no WhatsApp, escopo próprio
@@ -507,6 +513,13 @@ Route::prefix('v1')->group(function () {
             Route::post('/cash-flow/entries/{entry}/pay', [CashFlowController::class, 'pay']);
             Route::post('/cash-flow/entries/{entry}/unpay', [CashFlowController::class, 'unpay']);
             Route::delete('/cash-flow/entries/{entry}', [CashFlowController::class, 'destroy']);
+
+            // Carrinhos abandonados do catálogo (Pro; dono e vendas — a configuração do lembrete é só do dono)
+            Route::get('/abandoned-carts', [AbandonedCartController::class, 'index']);
+            Route::put('/abandoned-carts/settings', [AbandonedCartController::class, 'settings']);
+            Route::post('/abandoned-carts/{cart}/remind', [AbandonedCartController::class, 'remind'])->whereNumber('cart')->middleware('throttle:30,1');
+            Route::post('/abandoned-carts/{cart}/reminded', [AbandonedCartController::class, 'markReminded'])->whereNumber('cart');
+            Route::delete('/abandoned-carts/{cart}', [AbandonedCartController::class, 'destroy'])->whereNumber('cart');
 
             Route::get('/plan', [PlanController::class, 'show']);
             Route::post('/plan/checkout', [PlanController::class, 'checkout']);
