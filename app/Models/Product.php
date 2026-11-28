@@ -49,7 +49,7 @@ class Product extends Model
     protected $fillable = [
         'company_id', 'name', 'slug', 'sku', 'description', 'category_id', 'image_path', 'model_3d_url',
         'marketplace_mercado_livre_url', 'marketplace_shopee_url', 'marketplace_amazon_url',
-        'cost', 'auto_cost', 'auto_price', 'print_time_minutes', 'postprocess_minutes', 'printer_id', 'sale_price', 'stock_quantity', 'made_to_order', 'featured', 'discount_percent', 'price_tiers', 'active', 'show_in_catalog',
+        'cost', 'auto_cost', 'auto_price', 'print_time_minutes', 'postprocess_minutes', 'printer_id', 'sale_price', 'stock_quantity', 'min_stock', 'made_to_order', 'featured', 'discount_percent', 'price_tiers', 'active', 'show_in_catalog',
         'lead_time_days', 'lead_time_days_type',
         'sale_unit', 'pack_size', 'pack_label', 'min_quantity',
         'ship_weight_g', 'ship_length_cm', 'ship_width_cm', 'ship_height_cm', 'art_brief_enabled', 'art_brief_template_id',
@@ -58,6 +58,8 @@ class Product extends Model
     protected $casts = [
         'active' => 'boolean',
         'show_in_catalog' => 'boolean',
+        'min_stock' => 'integer',
+        'low_stock_notified_at' => 'datetime',
         'share_in_offers' => 'boolean',
         'offers_last_sent_at' => 'datetime',
         'made_to_order' => 'boolean',

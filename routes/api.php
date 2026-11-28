@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashFlowController;
 use App\Http\Controllers\Api\AbandonedCartController;
 use App\Http\Controllers\Api\SalesGoalController;
+use App\Http\Controllers\Api\LowStockController;
 use App\Http\Controllers\Api\PublicCartController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
@@ -358,6 +359,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/displays/{display}/qr-stats', [DisplayController::class, 'qrStats']);
             Route::get('/displays/{display}/qr-code', [DisplayController::class, 'qrImage']);
             Route::get('/products/generate-sku', [ProductController::class, 'generateSku']);
+            // Estoque mínimo: o que chegou no mínimo (antes do resource, senão "low-stock" viraria o {product})
+            Route::get('/products/low-stock', [LowStockController::class, 'index']);
+            Route::get('/products/low-stock/count', [LowStockController::class, 'count']);
             Route::post('/products/cost-preview', [ProductController::class, 'costPreview']);
             Route::post('/products/{product}/duplicate', [ProductController::class, 'duplicate'])->middleware('throttle:30,1');
             Route::post('/products/{product}/production', [ProductController::class, 'registerProduction']);

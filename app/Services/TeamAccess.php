@@ -72,6 +72,8 @@ class TeamAccess
 
         // Produtos e insumos: todos consultam; só o dono cadastra e altera
         ['GET', 'products', self::ALL],
+        ['GET', 'products/low-stock', self::ALL],
+        ['GET', 'products/low-stock/count', self::ALL],
         ['GET', 'products/{product}', self::ALL],
         ['POST', 'products/{product}/production', [User::ROLE_PRODUCTION]],
         ['GET', 'product-categories', self::ALL],

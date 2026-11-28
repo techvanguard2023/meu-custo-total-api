@@ -186,6 +186,10 @@ class ProductController extends Controller
                 'active' => $row['active'] ?? true,
                 'position' => $position,
             ];
+            // Só mexe no mínimo quando veio (app antigo em cache não apaga o que já está salvo)
+            if (array_key_exists('min_stock', $row)) {
+                $payload['min_stock'] = $row['min_stock'];
+            }
 
             $existing = isset($row['id'])
                 ? $product->variations()->whereKey($row['id'])->first()
@@ -464,6 +468,8 @@ class ProductController extends Controller
             'recipe.*.quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'sale_price' => ['nullable', 'numeric', 'min:0'],
             'stock_quantity' => ['sometimes', 'integer', 'min:0'],
+            // Estoque mínimo: chegou nele, entra em "Repor estoque" (em branco = sem alerta)
+            'min_stock' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999999'],
             'made_to_order' => ['sometimes', 'boolean'],
             // Prazo de produção — só faz sentido pra item sob encomenda, mas não
             // bloqueia o cadastro se vier vazio (o lojista pode preencher depois).
@@ -527,6 +533,7 @@ class ProductController extends Controller
             'variations.*.sale_price' => ['nullable', 'numeric', 'min:0'],
             'variations.*.cost' => ['nullable', 'numeric', 'min:0'],
             'variations.*.stock_quantity' => ['sometimes', 'integer', 'min:0'],
+            'variations.*.min_stock' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999999'],
             'variations.*.active' => ['sometimes', 'boolean'],
             // Tempo próprio (em branco = o do produto) e insumos que somam aos comuns (ex: o filamento da cor)
             'variations.*.print_time_minutes' => ['nullable', 'integer', 'min:0', 'max:100000'],

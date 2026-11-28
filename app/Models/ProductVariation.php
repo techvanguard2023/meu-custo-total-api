@@ -27,7 +27,7 @@ class ProductVariation extends Model
 
     protected $fillable = [
         'product_id', 'color', 'color_hexes', 'size', 'weight', 'sku',
-        'sale_price', 'cost', 'print_time_minutes', 'stock_quantity', 'active', 'position',
+        'sale_price', 'cost', 'print_time_minutes', 'stock_quantity', 'min_stock', 'active', 'position',
     ];
 
     protected $casts = [
@@ -36,6 +36,8 @@ class ProductVariation extends Model
         'color_hexes' => 'array',
         'print_time_minutes' => 'integer',
         'stock_quantity' => 'integer',
+        'min_stock' => 'integer',
+        'low_stock_notified_at' => 'datetime',
         'active' => 'boolean',
         'position' => 'integer',
     ];
