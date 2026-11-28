@@ -458,6 +458,11 @@ class Company extends Model
     {
         return $this->hasMany(Coupon::class);
     }
+    /** Despesas e receitas lançadas no fluxo de caixa. */
+    public function cashEntries(): HasMany
+    {
+        return $this->hasMany(CashEntry::class);
+    }
 
     public function materialCategories(): HasMany
     {

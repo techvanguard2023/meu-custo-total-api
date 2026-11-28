@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AgendaController;
 use App\Http\Controllers\Api\DeliveryDatesController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CashFlowController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerPortalController;
@@ -495,6 +496,17 @@ Route::prefix('v1')->group(function () {
             Route::delete('/catalog/banners/{banner}', [CatalogController::class, 'destroyBanner']);
 
             Route::get('/reports', [ReportController::class, 'show']);
+
+            // Financeiro (Pro, só o dono): fluxo de caixa, contas a pagar/receber e resultado do mês
+            Route::get('/cash-flow', [CashFlowController::class, 'show']);
+            Route::get('/cash-flow/receivables', [CashFlowController::class, 'receivables']);
+            Route::put('/cash-flow/opening', [CashFlowController::class, 'opening']);
+            Route::post('/cash-flow/import-fixed', [CashFlowController::class, 'importFixed'])->middleware('throttle:10,1');
+            Route::post('/cash-flow/entries', [CashFlowController::class, 'store']);
+            Route::put('/cash-flow/entries/{entry}', [CashFlowController::class, 'update']);
+            Route::post('/cash-flow/entries/{entry}/pay', [CashFlowController::class, 'pay']);
+            Route::post('/cash-flow/entries/{entry}/unpay', [CashFlowController::class, 'unpay']);
+            Route::delete('/cash-flow/entries/{entry}', [CashFlowController::class, 'destroy']);
 
             Route::get('/plan', [PlanController::class, 'show']);
             Route::post('/plan/checkout', [PlanController::class, 'checkout']);

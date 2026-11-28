@@ -22,7 +22,11 @@ class Setting extends Model
         'cashback_enabled', 'cashback_purchase_percent', 'cashback_review_percent', 'cashback_referral_percent', 'cashback_max_redeem_percent', 'cashback_validity_months',
         'delivery_rules', 'payment_rules', 'shipping_rules', 'order_packaging',
         'employees', 'fixed_expenses', 'fixed_costs_mode', 'estimated_monthly_revenue', 'orders_per_month', 'tax_percent', 'tax_fixed_monthly',
+        'cash_opening_balance', 'cash_opening_date',
     ];
+
+    /** Saldo do caixa: só o dono vê, na tela Financeiro (GET settings serve a equipe toda). */
+    protected $hidden = ['cash_opening_balance', 'cash_opening_date'];
 
     protected $casts = [
         'electricity_rate_kwh' => 'decimal:4',
@@ -47,6 +51,8 @@ class Setting extends Model
         'orders_per_month' => 'integer',
         'tax_percent' => 'decimal:2',
         'tax_fixed_monthly' => 'decimal:2',
+        'cash_opening_balance' => 'decimal:2',
+        'cash_opening_date' => 'date:Y-m-d',
     ];
 
     /** Como a folha (+ imposto fixo mensal) entra no preço. Padrão "none": não muda preço de quem não escolheu. */
