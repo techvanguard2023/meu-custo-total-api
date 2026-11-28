@@ -90,6 +90,7 @@ class TeamAccess
         ['*', 'quote-requests*', self::SALES],
         ['PUT', 'abandoned-carts/settings', []],
         ['*', 'abandoned-carts*', self::SALES],
+        ['GET', 'sales-goals', self::SALES],
         ['*', 'customers*', self::SALES],
         ['*', 'product-reviews*', self::SALES],
         // Aprovação de arte: vendas manda a arte pro cliente (o termo da loja, em Configurações, é só do dono)

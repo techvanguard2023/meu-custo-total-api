@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\DeliveryDatesController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CashFlowController;
 use App\Http\Controllers\Api\AbandonedCartController;
+use App\Http\Controllers\Api\SalesGoalController;
 use App\Http\Controllers\Api\PublicCartController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
@@ -520,6 +521,11 @@ Route::prefix('v1')->group(function () {
             Route::post('/abandoned-carts/{cart}/remind', [AbandonedCartController::class, 'remind'])->whereNumber('cart')->middleware('throttle:30,1');
             Route::post('/abandoned-carts/{cart}/reminded', [AbandonedCartController::class, 'markReminded'])->whereNumber('cart');
             Route::delete('/abandoned-carts/{cart}', [AbandonedCartController::class, 'destroy'])->whereNumber('cart');
+
+            // Metas de vendas (Pro; vendas vê o andamento sem o lucro, só o dono define)
+            Route::get('/sales-goals', [SalesGoalController::class, 'show']);
+            Route::put('/sales-goals/{month}', [SalesGoalController::class, 'update']);
+            Route::delete('/sales-goals/{month}', [SalesGoalController::class, 'destroy']);
 
             Route::get('/plan', [PlanController::class, 'show']);
             Route::post('/plan/checkout', [PlanController::class, 'checkout']);
