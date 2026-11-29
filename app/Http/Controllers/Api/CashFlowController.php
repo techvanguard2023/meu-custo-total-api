@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use App\Services\StoreActivity;
 
 /**
  * Financeiro (Pro, só o dono): fluxo de caixa do mês, contas a pagar e a receber, resultado do mês e o que falta
@@ -97,6 +98,12 @@ class CashFlowController extends Controller
             return $rows;
         });
 
+        StoreActivity::record($request, 'cash_entry.created', $created[0], meta: array_filter([
+            'type' => $created[0]->type,
+            'amount' => (float) $created[0]->amount,
+            'times' => count($created) > 1 ? count($created) : null,
+        ], fn ($v) => $v !== null));
+
         return response()->json([
             'created' => count($created),
             'entry' => $this->cashFlow->entryPayload($created[0]->setRelation('company', $company)),
@@ -120,6 +127,9 @@ class CashFlowController extends Controller
             'notes' => $this->blank($data['notes'] ?? null),
         ];
 
+        $entryFields = ['description', 'category', 'amount', 'due_date'];
+        $beforeEntry = $entry->only($entryFields);
+
         DB::transaction(function () use ($entry, $data, $shared, $scope) {
             $entry->update($shared + [
                 'due_date' => $data['due_date'],
@@ -131,6 +141,10 @@ class CashFlowController extends Controller
                 $this->nextInSeries($entry)->update($shared);
             }
         });
+        $entryChanges = StoreActivity::diff($beforeEntry, $entry->fresh()->only($entryFields), $entryFields);
+        if ($entryChanges) {
+            StoreActivity::record($request, 'cash_entry.updated', $entry, $entryChanges, $scope === 'next' ? ['scope' => 'next'] : []);
+        }
 
         return response()->json(['entry' => $this->cashFlow->entryPayload($entry->fresh())]);
     }
@@ -151,6 +165,7 @@ class CashFlowController extends Controller
             // Valor final pode ser diferente do previsto (conta de luz, juros)
             'amount' => isset($data['amount']) ? round((float) $data['amount'], 2) : null,
         ], fn ($v) => $v !== null));
+        StoreActivity::record($request, 'cash_entry.paid', $entry, meta: ['amount' => (float) $entry->amount]);
 
         return response()->json(['entry' => $this->cashFlow->entryPayload($entry->fresh())]);
     }
@@ -161,6 +176,7 @@ class CashFlowController extends Controller
         $this->requirePro($request, self::FEATURE);
         $this->authorizeEntry($request, $entry);
         $entry->update(['paid_on' => null]);
+        StoreActivity::record($request, 'cash_entry.unpaid', $entry);
 
         return response()->json(['entry' => $this->cashFlow->entryPayload($entry->fresh())]);
     }
@@ -171,6 +187,11 @@ class CashFlowController extends Controller
         $this->requirePro($request, self::FEATURE);
         $this->authorizeEntry($request, $entry);
         $scope = $request->validate(['scope' => ['nullable', 'in:one,next']])['scope'] ?? 'one';
+
+        StoreActivity::record($request, 'cash_entry.deleted', $entry, meta: array_filter([
+            'amount' => (float) $entry->amount,
+            'scope' => $scope === 'next' && $entry->series_id ? 'next' : null,
+        ], fn ($v) => $v !== null));
 
         $deleted = DB::transaction(function () use ($entry, $scope) {
             $count = 0;

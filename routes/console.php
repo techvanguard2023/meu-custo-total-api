@@ -56,6 +56,8 @@ Schedule::command('carts:remind-abandoned')->everyFifteenMinutes()->withoutOverl
 Schedule::command('goals:notify')->everyFifteenMinutes()->withoutOverlapping(14);
 // Estoque mínimo: aviso no WhatsApp da loja dos produtos que chegaram no mínimo (das 8h às 20h)
 Schedule::command('stock:notify-low')->everyThirtyMinutes()->withoutOverlapping(25);
+// Histórico da loja: guarda 12 meses
+Schedule::call(fn () => \App\Models\ActivityLog::where('created_at', '<', now()->subMonths(12))->delete())->name('activity:prune')->dailyAt('03:50');
 // Alexa: entregas de demonstração da conta de teste da certificação (só roda com ALEXA_DEMO_EMAIL)
 Schedule::command('alexa:demo-deliveries')->dailyAt('00:05')->timezone('America/Sao_Paulo')->withoutOverlapping(30);
 // Alexa: refaz o texto dos lembretes diários (sempre para a próxima vez que tocam) — de hora em hora, pra pegar

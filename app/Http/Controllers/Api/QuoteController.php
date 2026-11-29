@@ -29,6 +29,7 @@ use App\Services\ProductRecipe;
 use App\Services\QuoteCalculatorService;
 use App\Services\QuoteListing;
 use App\Services\QuotePdfNotifier;
+use App\Services\StoreActivity;
 use App\Support\Delivery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -216,6 +217,7 @@ class QuoteController extends Controller
 
         $breakdown = $this->calculator->calculate($data, $materialLines, $printer, $setting, $productLines, $channel);
         $this->ensureCouponApplied($data, [$breakdown]);
+        $before = $quote->only(['name', 'final_price', 'discount_amount']);
 
         DB::transaction(function () use ($quote, $data, $breakdown) {
             if ($data['coupon'] && $data['coupon']->id !== $quote->coupon_id) {
@@ -227,7 +229,10 @@ class QuoteController extends Controller
             $this->syncPackagingItems($quote, $breakdown);
         });
 
-        return response()->json($quote->fresh()->load(self::detailRelations()));
+        $fresh = $quote->fresh();
+        StoreActivity::record($request, 'quote.updated', $fresh, StoreActivity::diff($before, $fresh->only(['name', 'final_price', 'discount_amount']), ['name', 'final_price', 'discount_amount']));
+
+        return response()->json($fresh->load(self::detailRelations()));
     }
 
     public function destroy(Request $request, Quote $quote)
@@ -239,6 +244,7 @@ class QuoteController extends Controller
         // Um a um, pra os arquivos das provas de arte saírem do disco (a exclusão em cascata do banco não dispara isso)
         $quote->artProofs->each->delete();
         $quote->artBriefs->each->delete();
+        StoreActivity::record($request, 'quote.deleted', $quote, meta: ['total' => (float) $quote->final_price]);
         $quote->delete();
 
         return response()->json(null, 204);
@@ -294,6 +300,12 @@ class QuoteController extends Controller
             $this->applyApproval($quote, $data['payment_method'] ?? null);
             $this->applyPayment($quote, (float) ($data['amount_paid'] ?? 0), (bool) ($data['is_courtesy'] ?? false));
         });
+        $approved = $quote->fresh();
+        StoreActivity::record($request, 'quote.approved', $approved, meta: array_filter([
+            'total' => (float) $approved->final_price,
+            'paid' => (float) $approved->amount_paid,
+            'courtesy' => (bool) $approved->is_courtesy ?: null,
+        ], fn ($v) => $v !== null));
 
         app(ProductionStageNotifier::class)->paymentChanged($quote, $previousPaid);
 
@@ -389,6 +401,12 @@ class QuoteController extends Controller
 
             return $created;
         });
+        foreach ($quotes as $sold) {
+            StoreActivity::record($request, 'quote.quick_sale', $sold, meta: array_filter([
+                'total' => (float) $sold->final_price,
+                'courtesy' => (bool) $sold->is_courtesy ?: null,
+            ], fn ($v) => $v !== null));
+        }
 
         return response()->json(
             collect($quotes)->map(fn (Quote $q) => $q->fresh()->load(['customer', ...Product::displayRelations('items.product')]))->values(),
@@ -997,6 +1015,8 @@ class QuoteController extends Controller
         ]);
 
         $isCourtesy = (bool) ($data['is_courtesy'] ?? false);
+        // Como estava antes (pro histórico da loja)
+        $beforePayment = ['amount_paid' => (float) $quote->amount_paid, 'is_courtesy' => (bool) $quote->is_courtesy, 'payment_method' => $quote->payment_method];
 
         if (! $isCourtesy && array_key_exists('payment_method', $data)) {
             $quote->update(['payment_method' => $data['payment_method']]);
@@ -1005,6 +1025,12 @@ class QuoteController extends Controller
         $previousPaid = (float) $quote->amount_paid;
 
         $this->applyPayment($quote, (float) $data['amount_paid'], $isCourtesy);
+        $paidNow = $quote->fresh();
+        StoreActivity::record($request, 'quote.payment', $paidNow, StoreActivity::diff(
+            $beforePayment,
+            ['amount_paid' => (float) $paidNow->amount_paid, 'is_courtesy' => (bool) $paidNow->is_courtesy, 'payment_method' => $paidNow->payment_method],
+            ['amount_paid', 'is_courtesy', 'payment_method']
+        ), ['total' => (float) $paidNow->final_price]);
 
         app(ProductionStageNotifier::class)->paymentChanged($quote, $previousPaid);
 
@@ -1155,6 +1181,10 @@ class QuoteController extends Controller
                 'cancel_reason' => $data['reason'] ?? null,
             ]);
         });
+        StoreActivity::record($request, 'quote.cancelled', $quote, meta: array_filter([
+            'total' => (float) $quote->final_price,
+            'reason' => $data['reason'] ?? null,
+        ], fn ($v) => $v !== null && $v !== ''));
 
         return response()->json($quote->fresh()->load(self::detailRelations()));
     }
@@ -1264,6 +1294,9 @@ class QuoteController extends Controller
         abort_unless($quote->status === Quote::STATUS_SENT, 422, 'Apenas orçamentos enviados podem ser aprovados ou rejeitados.');
 
         $quote->update(['status' => $status]);
+        if ($status === Quote::STATUS_REJECTED) {
+            StoreActivity::record($request, 'quote.rejected', $quote);
+        }
 
         return response()->json($quote->fresh()->load(self::detailRelations()));
     }

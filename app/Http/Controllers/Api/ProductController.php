@@ -13,6 +13,7 @@ use App\Models\ProductOptionGroup;
 use App\Models\ProductVariation;
 use App\Services\ProductDuplicator;
 use App\Services\ProductRecipe;
+use App\Services\StoreActivity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -92,6 +93,10 @@ class ProductController extends Controller
 
             return $product;
         });
+        StoreActivity::record($request, 'product.created', $product, meta: array_filter([
+            'sale_price' => $product->sale_price !== null ? (float) $product->sale_price : null,
+            'stock' => (int) $product->stock_quantity ?: null,
+        ], fn ($v) => $v !== null));
 
         return response()->json($product->fresh()->load(self::ADMIN_RELATIONS), 201);
     }
@@ -123,6 +128,8 @@ class ProductController extends Controller
         $optionGroups = $data['option_groups'] ?? null;
         unset($data['variations'], $data['collection_ids'], $data['recipe'], $data['option_groups']);
 
+        $before = StoreActivity::productSnapshot($product);
+
         DB::transaction(function () use ($product, $data, $variations, $collectionIds, $recipe, $optionGroups) {
             $product->update($data);
             $this->syncRecipe($product, null, $recipe);
@@ -132,7 +139,13 @@ class ProductController extends Controller
             app(ProductRecipe::class)->refreshCost($product);
         });
 
-        return $product->fresh()->load(self::ADMIN_RELATIONS);
+        $fresh = $product->fresh();
+        $changes = StoreActivity::productChanges($before, StoreActivity::productSnapshot($fresh));
+        if ($changes) {
+            StoreActivity::record($request, 'product.updated', $fresh, $changes);
+        }
+
+        return $fresh->load(self::ADMIN_RELATIONS);
     }
 
     /**
@@ -354,6 +367,14 @@ class ProductController extends Controller
             ]);
         });
 
+        $variationName = $variationId ? ProductVariation::find($variationId)?->display_name : null;
+        StoreActivity::record($request, 'product.produced', $product, meta: array_filter([
+            'quantity' => (int) $data['quantity'],
+            'variation' => $variationName,
+            'note' => $data['note'] ?? null,
+            'stock_only_materials' => ($data['add_to_stock'] ?? true) ? null : true,
+        ], fn ($v) => $v !== null && $v !== ''));
+
         return response()->json([
             'product' => $product->fresh()->load(self::ADMIN_RELATIONS),
             'shortages' => $shortages,
@@ -372,6 +393,7 @@ class ProductController extends Controller
             Storage::disk('public')->delete(array_filter([$image->path, $image->share_path]));
         }
 
+        StoreActivity::record($request, 'product.deleted', $product);
         $product->delete();
 
         return response()->noContent();

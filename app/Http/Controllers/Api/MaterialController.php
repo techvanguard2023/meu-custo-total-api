@@ -12,6 +12,7 @@ use App\Services\ProductRecipe;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use App\Services\StoreActivity;
 
 class MaterialController extends Controller
 {
@@ -28,6 +29,8 @@ class MaterialController extends Controller
         if ($material->stock_quantity !== null && (float) $material->stock_quantity != 0) {
             MaterialStock::record($material, (float) $material->stock_quantity, MaterialMovement::TYPE_ADJUSTMENT, ['note' => 'Estoque inicial']);
         }
+
+        StoreActivity::record($request, 'material.created', $material);
 
         return response()->json($material->load('category'), 201);
     }
@@ -51,6 +54,9 @@ class MaterialController extends Controller
     {
         $this->authorizeCompany($request, $material);
 
+        $fields = ['name', 'spool_cost', 'cost_per_g', 'sale_price', 'stock_quantity', 'active'];
+        $snapshot = $material->only($fields);
+
         DB::transaction(function () use ($request, $material) {
             $before = $material->stock_quantity;
             $material->update($this->validated($request));
@@ -70,6 +76,11 @@ class MaterialController extends Controller
                 app(ProductRecipe::class)->refreshForMaterial($material);
             }
         });
+
+        $changes = StoreActivity::diff($snapshot, $material->fresh()->only($fields), $fields);
+        if ($changes) {
+            StoreActivity::record($request, 'material.updated', $material, $changes);
+        }
 
         return $material->load('category');
     }
@@ -94,6 +105,7 @@ class MaterialController extends Controller
 
         // A linha da ficha técnica some junto com o insumo — o custo dos produtos que o usavam muda.
         $affected = Product::whereHas('recipeLines', fn ($q) => $q->where('material_id', $material->id))->get();
+        StoreActivity::record($request, 'material.deleted', $material);
         $material->delete();
         $affected->each(fn (Product $product) => app(ProductRecipe::class)->refreshCost($product));
 

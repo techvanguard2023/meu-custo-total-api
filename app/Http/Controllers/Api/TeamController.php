@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Throwable;
+use App\Services\StoreActivity;
 
 /** Equipe da empresa (só o dono chega aqui — ver TeamAccess): convidar, trocar o perfil e remover. */
 class TeamController extends Controller
@@ -59,6 +60,8 @@ class TeamController extends Controller
             'invited_at' => now(),
         ])->save();
 
+        StoreActivity::record($request, 'team.invited', $user, meta: ['role' => $user->role]);
+
         return response()->json([
             'member' => $this->member($user),
             ...$this->sendInvite($user, $request->user()),
@@ -77,7 +80,11 @@ class TeamController extends Controller
             'A empresa precisa de pelo menos um dono.'
         );
 
+        $oldRole = $user->role;
         $user->forceFill(['role' => $data['role']])->save();
+        if ($oldRole !== $user->role) {
+            StoreActivity::record($request, 'team.updated', $user, ['role' => [$oldRole, $user->role]]);
+        }
 
         return response()->json(['member' => $this->member($user)]);
     }
@@ -92,6 +99,7 @@ class TeamController extends Controller
 
         $user->tokens()->delete();
         Password::broker('invites')->deleteToken($user);
+        StoreActivity::record($request, 'team.removed', $user, meta: ['role' => $user->role]);
         $user->delete();
 
         return response()->json(['message' => 'Pessoa removida da equipe.']);

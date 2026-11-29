@@ -16,6 +16,7 @@ use App\Services\OfferPublisher;
 use App\Services\QuoteCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use App\Services\StoreActivity;
 
 /** Cupons de desconto da loja (Pro). Cadastro só do dono; a conferência pública atende o carrinho do catálogo. */
 class CouponController extends Controller
@@ -114,6 +115,7 @@ class CouponController extends Controller
         $this->requirePro($request, 'Cupons de desconto');
 
         $coupon = $request->user()->company->coupons()->create($this->validated($request));
+        StoreActivity::record($request, 'coupon.created', $coupon, meta: ['type' => $coupon->type, 'value' => (float) $coupon->value]);
 
         return response()->json($this->loadNumbers($coupon, $request->user()->company), 201);
     }
@@ -123,7 +125,10 @@ class CouponController extends Controller
         $this->requirePro($request, 'Cupons de desconto');
         abort_unless($coupon->company_id === $request->user()->company_id, 404);
 
+        $couponFields = ['code', 'type', 'value', 'active'];
+        $beforeCoupon = $coupon->only($couponFields);
         $coupon->update($this->validated($request, $coupon));
+        StoreActivity::record($request, 'coupon.updated', $coupon, StoreActivity::diff($beforeCoupon, $coupon->only($couponFields), $couponFields));
 
         return response()->json($this->loadNumbers($coupon, $request->user()->company));
     }
@@ -133,6 +138,7 @@ class CouponController extends Controller
     {
         abort_unless($coupon->company_id === $request->user()->company_id, 404);
 
+        StoreActivity::record($request, 'coupon.deleted', $coupon);
         $coupon->delete();
 
         return response()->noContent();

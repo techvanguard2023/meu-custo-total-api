@@ -13,6 +13,7 @@ use App\Services\CustomerMerger;
 use App\Services\Cashback;
 use App\Services\WhatsAppMessenger;
 use Illuminate\Http\Request;
+use App\Services\StoreActivity;
 
 class CustomerController extends Controller
 {
@@ -244,6 +245,10 @@ class CustomerController extends Controller
         ]);
 
         $cashback->adjust($customer, (float) $data['amount'], $data['note'] ?? null, $request->user()->id);
+        StoreActivity::record($request, 'customer.cashback_adjusted', $customer, meta: array_filter([
+            'amount' => (float) $data['amount'],
+            'note' => $data['note'] ?? null,
+        ], fn ($v) => $v !== null && $v !== ''));
 
         return response()->json($this->cashbackSummary($customer, $cashback));
     }
@@ -323,7 +328,9 @@ class CustomerController extends Controller
             'Só dá pra unir cadastros com o mesmo telefone.'
         );
 
+        $mergedNames = $extras->pluck('name')->all();
         $merged = $merger->merge($keep, $extras);
+        StoreActivity::record($request, 'customer.merged', $keep, meta: ['merged' => $mergedNames]);
 
         return response()->json(['merged' => $merged, 'customer' => $keep->fresh()]);
     }
@@ -339,6 +346,7 @@ class CustomerController extends Controller
     public function destroy(Request $request, Customer $customer)
     {
         $this->authorizeCompany($request, $customer);
+        StoreActivity::record($request, 'customer.deleted', $customer, meta: array_filter(['phone' => $customer->phone]));
         $customer->delete();
 
         return response()->noContent();

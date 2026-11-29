@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CashFlowController;
 use App\Http\Controllers\Api\AbandonedCartController;
 use App\Http\Controllers\Api\SalesGoalController;
 use App\Http\Controllers\Api\LowStockController;
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\PublicCartController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
@@ -525,6 +526,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/abandoned-carts/{cart}/remind', [AbandonedCartController::class, 'remind'])->whereNumber('cart')->middleware('throttle:30,1');
             Route::post('/abandoned-carts/{cart}/reminded', [AbandonedCartController::class, 'markReminded'])->whereNumber('cart');
             Route::delete('/abandoned-carts/{cart}', [AbandonedCartController::class, 'destroy'])->whereNumber('cart');
+
+            // Histórico da loja (só o dono): quem mudou preço, cancelou venda, mexeu no estoque...
+            Route::get('/activity', [ActivityController::class, 'index']);
 
             // Metas de vendas (Pro; vendas vê o andamento sem o lucro, só o dono define)
             Route::get('/sales-goals', [SalesGoalController::class, 'show']);

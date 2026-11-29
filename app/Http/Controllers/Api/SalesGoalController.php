@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SalesGoal;
 use App\Services\SalesGoals;
 use Illuminate\Http\Request;
+use App\Services\StoreActivity;
 
 /** Vendas → Metas (Pro). Vendas vê o andamento (sem o lucro); só o dono define as metas. */
 class SalesGoalController extends Controller
@@ -49,6 +50,8 @@ class SalesGoalController extends Controller
         $company = $request->user()->company;
 
         $goal = SalesGoal::firstOrNew(['company_id' => $company->id, 'month' => $month]);
+        $goalFields = ['revenue_goal', 'profit_goal', 'orders_goal'];
+        $beforeGoal = $goal->exists ? $goal->only($goalFields) : [];
         $raised = $goal->exists && (float) $data['revenue_goal'] > (float) $goal->revenue_goal;
         $goal->fill([
             'revenue_goal' => $data['revenue_goal'],
@@ -60,6 +63,7 @@ class SalesGoalController extends Controller
             $goal->reached_notified_at = null;
         }
         $goal->save();
+        StoreActivity::record($request, 'goal.updated', $goal, StoreActivity::diff($beforeGoal, $goal->only($goalFields), $goalFields));
 
         return response()->json($this->goals->progress($company, $month));
     }
@@ -70,7 +74,11 @@ class SalesGoalController extends Controller
         $this->requirePro($request, self::FEATURE);
         abort_unless(preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month), 404);
         $company = $request->user()->company;
-        SalesGoal::where('company_id', $company->id)->where('month', $month)->delete();
+        $removed = SalesGoal::where('company_id', $company->id)->where('month', $month)->first();
+        if ($removed) {
+            StoreActivity::record($request, 'goal.deleted', $removed);
+            $removed->delete();
+        }
 
         return response()->json($this->goals->progress($company, $month));
     }

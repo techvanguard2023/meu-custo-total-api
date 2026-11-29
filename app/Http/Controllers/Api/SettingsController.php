@@ -12,6 +12,7 @@ use App\Services\ProductRecipe;
 use App\Support\Background;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use App\Services\StoreActivity;
 
 class SettingsController extends Controller
 {
@@ -78,7 +79,22 @@ class SettingsController extends Controller
             }
         }
 
+        $tracked = ['electricity_rate_kwh', 'labor_hour_rate', 'default_failure_rate', 'default_markup', 'minimum_order_price', 'fixed_costs_mode', 'estimated_monthly_revenue', 'orders_per_month', 'tax_percent', 'tax_fixed_monthly'];
+        $lists = ['employees' => 'Funcionários', 'fixed_expenses' => 'Despesas fixas', 'order_discount_tiers' => 'Desconto por valor do pedido'];
+        $beforeSetting = $setting->only([...$tracked, ...array_keys($lists)]);
+
         $setting->update($data);
+
+        $settingChanges = StoreActivity::diff($beforeSetting, $setting->only($tracked), $tracked);
+        // Listas (funcionários, despesas, faixas de desconto): só diz que mudou
+        foreach (array_keys($lists) as $list) {
+            if (array_key_exists($list, $data) && json_encode($beforeSetting[$list] ?? null) !== json_encode($setting->{$list})) {
+                $settingChanges[$list] = [null, 'alterado'];
+            }
+        }
+        if ($settingChanges) {
+            StoreActivity::record($request, 'settings.updated', null, $settingChanges);
+        }
 
         // Produtos com custo pela ficha técnica usam energia, mão de obra e taxa de falha daqui
         // (e a margem, nos que seguem o preço sugerido)
@@ -342,7 +358,11 @@ class SettingsController extends Controller
         ]);
 
         $company = $request->user()->company;
+        $oldName = $company->name;
         $company->update(['name' => trim($data['name'])]);
+        if ($oldName !== $company->name) {
+            StoreActivity::record($request, 'settings.name', null, ['name' => [$oldName, $company->name]]);
+        }
 
         // Nome nas faturas e recibos da Stripe (sem travar a tela se a Stripe não responder)
         if ($company->stripe_id) {
@@ -391,7 +411,13 @@ class SettingsController extends Controller
         }
 
         $setting = $request->user()->company->setting;
+        $cashbackFields = ['cashback_enabled', 'cashback_purchase_percent', 'cashback_max_redeem_percent', 'cashback_validity_months'];
+        $beforeCashback = $setting->only($cashbackFields);
         $setting->update($data);
+        $cashbackChanges = StoreActivity::diff($beforeCashback, $setting->only($cashbackFields), $cashbackFields);
+        if ($cashbackChanges) {
+            StoreActivity::record($request, 'settings.cashback', null, $cashbackChanges);
+        }
 
         return $setting;
     }
