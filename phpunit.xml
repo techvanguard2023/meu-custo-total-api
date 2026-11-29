@@ -31,5 +31,7 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Os testes da área admin não passam pelo 2FA; o TwoFactorTest liga a exigência e confere -->
+        <env name="PLATFORM_ADMIN_REQUIRE_2FA" value="false"/>
     </php>
 </phpunit>

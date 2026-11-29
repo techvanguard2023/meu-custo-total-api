@@ -108,6 +108,15 @@ class AuthController extends Controller
         }
 
         $user = User::where('email', $data['email'])->firstOrFail();
+
+        // Login em dois fatores: a senha certa só abre a segunda etapa (código do app)
+        if (\App\Services\TwoFactor::enabled($user)) {
+            return response()->json([
+                'two_factor_required' => true,
+                'challenge' => app(\App\Services\TwoFactor::class)->createChallenge($user),
+            ]);
+        }
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
@@ -130,6 +139,11 @@ class AuthController extends Controller
         // Atalho "Ver catálogo" do topo do app: o endereço público (domínio próprio ou /catalog/{slug}), só com o catálogo no ar
         if ($user->company) {
             $user->company->setAttribute('catalog_url', $user->company->hasCatalogActive() ? $user->company->catalogUrl() : null);
+        }
+
+        // Área admin exige login em dois fatores: o app mostra o aviso em vez das telas que voltariam 403
+        if ($user->isPlatformAdmin()) {
+            $user->setAttribute('admin_requires_two_factor', (bool) config('services.platform.require_2fa', true));
         }
 
         // "Entrar como" (área admin): o app mostra a faixa "Você está acessando como…" e o botão de sair

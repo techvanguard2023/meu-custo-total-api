@@ -15,7 +15,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'phone', 'password', 'company_id'])]
-#[Hidden(['password', 'remember_token', 'terms_accepted_ip', 'feedback_state'])]
+#[Hidden(['password', 'remember_token', 'terms_accepted_ip', 'feedback_state', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -25,7 +25,7 @@ class User extends Authenticatable
      * Vai junto no JSON do usuário: o frontend mostra as configurações técnicas só pra quem é da plataforma,
      * e pede o aceite dos termos quando a versão aceita não é a vigente.
      */
-    protected $appends = ['is_platform_admin', 'needs_terms_acceptance'];
+    protected $appends = ['is_platform_admin', 'needs_terms_acceptance', 'two_factor_enabled'];
 
     /** Perfis da equipe: o dono vê e faz tudo; vendas e produção têm acesso parcial (ver App\Services\TeamAccess). */
     public const ROLE_OWNER = 'owner';
@@ -106,6 +106,12 @@ class User extends Authenticatable
         return $this->isPlatformAdmin();
     }
 
+    /** Login em dois fatores ligado (ver App\Services\TwoFactor). */
+    protected function getTwoFactorEnabledAttribute(): bool
+    {
+        return \App\Services\TwoFactor::enabled($this);
+    }
+
     protected function getNeedsTermsAcceptanceAttribute(): bool
     {
         return $this->terms_version !== config('legal.terms_version');
@@ -136,6 +142,8 @@ class User extends Authenticatable
             'last_seen_at' => 'datetime',
             'feedback_state' => 'array',
             'password' => 'hashed',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_confirmed_at' => 'datetime',
         ];
     }
 }

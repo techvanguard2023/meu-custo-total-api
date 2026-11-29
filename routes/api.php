@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AbandonedCartController;
 use App\Http\Controllers\Api\SalesGoalController;
 use App\Http\Controllers\Api\LowStockController;
 use App\Http\Controllers\Api\ActivityController;
+use App\Http\Controllers\Api\TwoFactorController;
 use App\Http\Controllers\Api\PublicCartController;
 use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerController;
@@ -96,6 +97,8 @@ Route::prefix('v1')->group(function () {
     // Limites em AppServiceProvider (força bruta e cadastro em massa)
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    // Segunda etapa do login em dois fatores (código do app ou de recuperação)
+    Route::post('/login/2fa', [TwoFactorController::class, 'verifyLogin'])->middleware('throttle:20,1');
     Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot');
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset');
 
@@ -195,6 +198,12 @@ Route::prefix('v1')->group(function () {
     Route::middleware([ResolveBotSession::class, 'auth:sanctum', RestrictIntegrationTokens::class, EnforceTeamAccess::class, TrackLastSeen::class, LogImpersonation::class])->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
+        // Perfil → Segurança: login em dois fatores (cada pessoa, para a própria conta)
+        Route::get('/two-factor', [TwoFactorController::class, 'show']);
+        Route::post('/two-factor/setup', [TwoFactorController::class, 'setup'])->middleware('throttle:10,1');
+        Route::post('/two-factor/confirm', [TwoFactorController::class, 'confirm'])->middleware('throttle:10,1');
+        Route::post('/two-factor/recovery-codes', [TwoFactorController::class, 'regenerate'])->middleware('throttle:10,1');
+        Route::delete('/two-factor', [TwoFactorController::class, 'destroy'])->middleware('throttle:10,1');
         // Sair do "Entrar como" (área admin) e comunicados da plataforma (faixa no app)
         Route::post('/impersonation/stop', [AuthController::class, 'stopImpersonation']);
         Route::get('/announcements', [AdminAnnouncementController::class, 'active']);
@@ -250,6 +259,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('/finance/costs/{cost}', [AdminFinanceController::class, 'destroyCost']);
             Route::get('/users', [AdminUserController::class, 'index']);
             Route::post('/users/{user}/password-link', [AdminUserController::class, 'passwordLink'])->middleware('throttle:20,1');
+            Route::post('/users/{user}/two-factor/reset', [AdminUserController::class, 'resetTwoFactor'])->middleware('throttle:20,1');
             Route::get('/support', [AdminSupportController::class, 'index']);
             Route::get('/support/summary', [AdminSupportController::class, 'summary']);
             Route::get('/support/{ticket}', [AdminSupportController::class, 'show']);

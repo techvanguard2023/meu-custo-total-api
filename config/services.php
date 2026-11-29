@@ -66,6 +66,8 @@ return [
             fn ($email) => strtolower(trim($email)),
             explode(',', (string) env('PLATFORM_ADMIN_EMAILS', ''))
         ))),
+        // Área admin só com login em dois fatores ligado
+        'require_2fa' => (bool) env('PLATFORM_ADMIN_REQUIRE_2FA', true),
         // Chamados de suporte: WhatsApp de quem atende (separados por vírgula) e a sessão da WAHA que envia o aviso
         'support_whatsapp' => array_values(array_filter(array_map(
             fn ($phone) => preg_replace('/\D/', '', $phone),

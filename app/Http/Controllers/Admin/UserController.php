@@ -29,6 +29,7 @@ class UserController extends Controller
                 'last_seen_at' => $u->last_seen_at?->toIso8601String(),
                 'created_at' => $u->created_at?->toIso8601String(),
                 'is_platform_admin' => $u->isPlatformAdmin(),
+                'two_factor_enabled' => \App\Services\TwoFactor::enabled($u),
             ]);
     }
 
@@ -40,5 +41,16 @@ class UserController extends Controller
         AdminAudit::log($request, 'user.password_link', $user->company_id, $user->id, ['email' => $user->email]);
 
         return response()->json(['url' => $url, 'expires_minutes' => (int) config('auth.passwords.users.expire', 60)]);
+    }
+
+    /** Pessoa perdeu o celular e os códigos de recuperação: desliga o 2FA (e derruba as sessões abertas). */
+    public function resetTwoFactor(Request $request, User $user)
+    {
+        abort_if($user->id === $request->user()->id, 422, 'Peça a outro admin para resetar o seu.');
+        app(\App\Services\TwoFactor::class)->disable($user);
+        $user->tokens()->where('name', 'api')->delete();
+        AdminAudit::log($request, 'user.two_factor_reset', $user->company_id, $user->id, ['email' => $user->email]);
+
+        return response()->json(['two_factor_enabled' => false]);
     }
 }

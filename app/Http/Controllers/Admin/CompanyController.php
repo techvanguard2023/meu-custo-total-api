@@ -175,6 +175,7 @@ class CompanyController extends Controller
                 'last_seen_at' => $u->last_seen_at?->toIso8601String(),
                 'created_at' => $u->created_at?->toIso8601String(),
                 'terms_accepted' => $u->terms_accepted_at !== null,
+                'two_factor_enabled' => \App\Services\TwoFactor::enabled($u),
             ]),
             'usage' => [
                 'products' => $company->products()->count(),
