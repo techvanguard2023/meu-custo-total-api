@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class ProfileController extends Controller
@@ -25,6 +26,46 @@ class ProfileController extends Controller
 
         return response()->json([
             'message' => 'Dados atualizados com sucesso!',
+            'user' => $user->fresh()->load('company'),
+        ]);
+    }
+
+    /** Foto de perfil: aparece no topo do app e no menu. Guardada quadrada-ish em WebP (até 400px). */
+    public function uploadAvatar(Request $request)
+    {
+        $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'avatar.required' => 'Escolha uma foto.',
+            'avatar.image' => 'O arquivo precisa ser uma imagem.',
+            'avatar.mimes' => 'Use uma foto JPG, PNG ou WebP.',
+            'avatar.max' => 'A foto pode ter no máximo 5 MB.',
+        ]);
+
+        $user = $request->user();
+        $old = $user->avatar_path;
+        $path = app(\App\Services\ImageOptimizer::class)->store($request->file('avatar'), 'avatars', 'avatar');
+        $user->forceFill(['avatar_path' => $path])->save();
+        if ($old) {
+            Storage::disk('public')->delete($old);
+        }
+
+        return response()->json([
+            'message' => 'Foto atualizada!',
+            'user' => $user->fresh()->load('company'),
+        ]);
+    }
+
+    public function destroyAvatar(Request $request)
+    {
+        $user = $request->user();
+        if ($user->avatar_path) {
+            Storage::disk('public')->delete($user->avatar_path);
+            $user->forceFill(['avatar_path' => null])->save();
+        }
+
+        return response()->json([
+            'message' => 'Foto removida.',
             'user' => $user->fresh()->load('company'),
         ]);
     }

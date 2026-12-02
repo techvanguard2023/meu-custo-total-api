@@ -22,6 +22,7 @@ class TeamAccess
         ['POST', 'account/accept-terms', self::ALL],
         ['*', 'profile', self::ALL],
         ['*', 'profile/password', self::ALL],
+        ['*', 'profile/avatar', self::ALL],
         ['GET', 'plan', self::ALL],
         ['GET', 'settings', self::ALL],
         ['GET', 'catalog', self::ALL],

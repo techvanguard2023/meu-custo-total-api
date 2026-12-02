@@ -29,6 +29,7 @@ class ImageOptimizer
         'banner' => [1920, 'webp', 80],
         'collection' => [1920, 'webp', 80],
         'logo' => [600, 'auto', 88],
+        'avatar' => [400, 'webp', 85],
         'visit' => [1600, 'webp', 78],
         'affiliate' => [1200, 'jpeg', 82],
     ];

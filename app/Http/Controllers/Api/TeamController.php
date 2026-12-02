@@ -100,6 +100,9 @@ class TeamController extends Controller
         $user->tokens()->delete();
         Password::broker('invites')->deleteToken($user);
         StoreActivity::record($request, 'team.removed', $user, meta: ['role' => $user->role]);
+        if ($user->avatar_path) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete($user->avatar_path);
+        }
         $user->delete();
 
         return response()->json(['message' => 'Pessoa removida da equipe.']);

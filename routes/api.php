@@ -572,6 +572,8 @@ Route::prefix('v1')->group(function () {
 
             Route::put('/profile', [ProfileController::class, 'update']);
             Route::put('/profile/password', [ProfileController::class, 'updatePassword']);
+            Route::post('/profile/avatar', [ProfileController::class, 'uploadAvatar'])->middleware('throttle:20,1');
+            Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar']);
 
             // Grupos e canais de ofertas no WhatsApp (Pro, só o dono)
             Route::get('/offers', [OfferController::class, 'index']);

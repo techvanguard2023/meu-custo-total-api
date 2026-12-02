@@ -15,7 +15,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'phone', 'password', 'company_id'])]
-#[Hidden(['password', 'remember_token', 'terms_accepted_ip', 'feedback_state', 'two_factor_secret', 'two_factor_recovery_codes'])]
+#[Hidden(['password', 'remember_token', 'terms_accepted_ip', 'feedback_state', 'two_factor_secret', 'two_factor_recovery_codes', 'avatar_path'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -23,9 +23,9 @@ class User extends Authenticatable
 
     /**
      * Vai junto no JSON do usuário: o frontend mostra as configurações técnicas só pra quem é da plataforma,
-     * e pede o aceite dos termos quando a versão aceita não é a vigente.
+     * e pede o aceite dos termos quando a versão aceita não é a vigente. A foto de perfil vai como URL pronta.
      */
-    protected $appends = ['is_platform_admin', 'needs_terms_acceptance', 'two_factor_enabled'];
+    protected $appends = ['is_platform_admin', 'needs_terms_acceptance', 'two_factor_enabled', 'avatar_url'];
 
     /** Perfis da equipe: o dono vê e faz tudo; vendas e produção têm acesso parcial (ver App\Services\TeamAccess). */
     public const ROLE_OWNER = 'owner';
@@ -99,6 +99,12 @@ class User extends Authenticatable
     public function isPlatformAdmin(): bool
     {
         return in_array(strtolower((string) $this->email), config('services.platform.admin_emails', []), true);
+    }
+
+    /** Foto de perfil (Perfil → foto): URL pública, ou null para o app mostrar as iniciais. */
+    protected function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar_path ? \Illuminate\Support\Facades\Storage::disk('public')->url($this->avatar_path) : null;
     }
 
     protected function getIsPlatformAdminAttribute(): bool
