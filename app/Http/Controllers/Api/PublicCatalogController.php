@@ -343,6 +343,8 @@ class PublicCatalogController extends Controller
             'products' => $products,
             // "Meus pedidos" (login com código pelo WhatsApp) — só loja Pro com WhatsApp conectado
             'customer_area' => \App\Services\CustomerPortal::isAvailable($company),
+            // "Entrar pelo Telegram" no "Meus pedidos" (bot da plataforma configurado, ver TelegramPortalLogin)
+            'customer_telegram_login' => app(\App\Services\Telegram\TelegramPortalLogin::class)->available($company),
             // Cashback (Pro): o carrinho oferece usar o saldo de quem está logado em "Meus pedidos"
             // Todas as regras vão junto: a página "Regras do cashback" do catálogo é montada com elas
             'cashback' => \App\Services\Cashback::isActive($company) ? [

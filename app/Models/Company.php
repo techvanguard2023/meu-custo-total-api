@@ -86,6 +86,10 @@ class Company extends Model
 
     protected $casts = [
         'art_brief_questions' => 'array',
+        // Chave do bot do Telegram da loja (Integrações → Telegram): guardada criptografada
+        'telegram_bot_token' => 'encrypted',
+        'telegram_alerts_linked_at' => 'datetime',
+        'telegram_bot_attendance' => 'boolean',
         'catalog_enabled' => 'boolean',
         'catalog_show_logo' => 'boolean',
         'catalog_show_name' => 'boolean',
@@ -124,6 +128,7 @@ class Company extends Model
         'art_brief_questions', 'referral_reward', 'referred_by_company_id', 'referral_rewarded_at',
         'admin_notes', 'comp_note', 'admin_discount', 'pro_trial_notices', 'signup_attribution',
         'whatsapp_webhook_url', 'whatsapp_webhook_events', 'catalog_token',
+        'telegram_bot_token', 'telegram_updates_offset', 'telegram_alerts_chat_id', 'telegram_webhook_secret',
         'stripe_id', 'pm_type', 'pm_last_four', 'trial_ends_at', 'deletion_paused_subscription',
     ];
 

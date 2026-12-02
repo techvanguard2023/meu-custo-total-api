@@ -125,6 +125,13 @@ Route::prefix('v1')->group(function () {
     Route::post('/public/catalog/{token}/account/orders/{key}/pay', [CustomerPortalController::class, 'payOrder'])->middleware('throttle:10,1');
     Route::get('/public/catalog/{token}/account/charges/{charge}', [CustomerPortalController::class, 'charge'])->where('charge', '[0-9]+')->middleware('throttle:60,1');
     Route::get('/public/catalog/{token}/referral/{code}', [CustomerPortalController::class, 'referral'])->middleware('throttle:30,1');
+    // Avisos dos pedidos no Telegram do cliente (bot da plataforma, ver TelegramCustomers)
+    Route::get('/public/catalog/{token}/account/telegram', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'portalShow'])->middleware('throttle:60,1');
+    Route::post('/public/catalog/{token}/account/telegram/link', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'portalLink'])->middleware('throttle:10,1');
+    Route::delete('/public/catalog/{token}/account/telegram', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'portalDestroy'])->middleware('throttle:10,1');
+    // Entrar no "Meus pedidos" pelo Telegram (contato compartilhado no bot, ver TelegramPortalLogin)
+    Route::post('/public/catalog/{token}/account/telegram-login', [\App\Http\Controllers\Api\TelegramPortalLoginController::class, 'start'])->middleware('throttle:10,1');
+    Route::get('/public/catalog/{token}/account/telegram-login/{code}', [\App\Http\Controllers\Api\TelegramPortalLoginController::class, 'status'])->middleware('throttle:60,1');
 
     // QR Code da placa do expositor: registra o escaneamento e diz pra onde levar o cliente
     Route::get('/public/qr/{slug}/{code}', [DisplayQrController::class, 'show'])->middleware('throttle:60,1');
@@ -177,6 +184,14 @@ Route::prefix('v1')->group(function () {
     // PagBank: volta do Connect (navegador do lojista) e avisos de pagamento
     Route::get('/pagbank/callback', [PagBankController::class, 'callback'])->middleware('throttle:30,1');
     Route::post('/webhooks/pagbank', PagBankWebhookController::class)->middleware('throttle:300,1');
+    // Bot da plataforma no Telegram (avisos da loja): segredo no cabeçalho, ver TelegramWebhookController
+    Route::post('/telegram/webhook', \App\Http\Controllers\Api\TelegramWebhookController::class)->middleware('throttle:300,1');
+    // Atendimento pelo bot da loja no Telegram (fase 5, ver TelegramAttendance): webhook com segredo por loja,
+    // arquivos das mensagens (link assinado) e os envios do fluxo do n8n (mesmo corpo do WAHA)
+    Route::post('/telegram/bots/{company}/webhook', [\App\Http\Controllers\Api\TelegramBotWebhookController::class, 'webhook'])->whereNumber('company')->middleware('throttle:600,1');
+    Route::get('/telegram/bots/{company}/media/{file}', [\App\Http\Controllers\Api\TelegramBotWebhookController::class, 'media'])->whereNumber('company')->name('telegram.bot-media')->middleware(['signed:relative', 'throttle:120,1']);
+    Route::post('/bot/telegram/sendText', [\App\Http\Controllers\Api\BotTelegramSendController::class, 'sendText'])->middleware('throttle:600,1');
+    Route::post('/bot/telegram/sendImage', [\App\Http\Controllers\Api\BotTelegramSendController::class, 'sendImage'])->middleware('throttle:300,1');
 
     Route::get('/public/review/{token}', [PublicReviewController::class, 'show'])
         ->middleware('throttle:60,1');
@@ -312,6 +327,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/customers/merge', [CustomerController::class, 'merge']);
             Route::get('/customers/{customer}/profile', [CustomerController::class, 'profile']);
             Route::post('/customers/{customer}/instagram-invite', [CustomerController::class, 'instagramInvite']);
+            Route::get('/customers/{customer}/telegram', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'customerShow']);
+            Route::post('/customers/{customer}/telegram-invite', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'customerInvite'])->middleware('throttle:20,1');
             Route::get('/customers/{customer}/cashback', [CustomerController::class, 'cashback']);
             Route::post('/customers/{customer}/cashback/adjust', [CustomerController::class, 'adjustCashback']);
             Route::put('/customers/{customer}/referrer', [CustomerController::class, 'setReferrer']);
@@ -559,6 +576,20 @@ Route::prefix('v1')->group(function () {
             // Grupos e canais de ofertas no WhatsApp (Pro, só o dono)
             Route::get('/offers', [OfferController::class, 'index']);
             Route::get('/offers/channels', [OfferController::class, 'channels']);
+            // Telegram (bot da loja): conexão e os grupos/canais em que ele está
+            Route::get('/telegram', [\App\Http\Controllers\Api\TelegramController::class, 'show']);
+            Route::post('/telegram', [\App\Http\Controllers\Api\TelegramController::class, 'connect'])->middleware('throttle:10,1');
+            Route::delete('/telegram', [\App\Http\Controllers\Api\TelegramController::class, 'destroy']);
+            Route::get('/telegram/chats', [\App\Http\Controllers\Api\TelegramController::class, 'chats'])->middleware('throttle:30,1');
+            Route::post('/telegram/chats/lookup', [\App\Http\Controllers\Api\TelegramController::class, 'lookup'])->middleware('throttle:20,1');
+            Route::post('/telegram/attendance', [\App\Http\Controllers\Api\TelegramAttendanceController::class, 'enable'])->middleware('throttle:10,1');
+            Route::delete('/telegram/attendance', [\App\Http\Controllers\Api\TelegramAttendanceController::class, 'disable'])->middleware('throttle:10,1');
+            // Avisos da loja no Telegram do dono (bot da plataforma)
+            Route::get('/telegram/alerts', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'show']);
+            Route::post('/telegram/alerts/link', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'link'])->middleware('throttle:10,1');
+            Route::post('/telegram/alerts/check', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'check'])->middleware('throttle:40,1');
+            Route::post('/telegram/alerts/test', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'test'])->middleware('throttle:5,1');
+            Route::delete('/telegram/alerts', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'destroy']);
             Route::get('/offers/schedule', [OfferController::class, 'schedule']);
             Route::put('/offers/schedule', [OfferController::class, 'updateSchedule']);
             Route::post('/offers', [OfferController::class, 'store'])->middleware('throttle:10,1');

@@ -213,7 +213,7 @@ class ProductionStageNotifier
         $company = $quote->company;
         $digits = preg_replace('/\D/', '', (string) $quote->customer?->phone);
 
-        if (! $company?->isPro() || ! $company->whatsapp_session_name || $digits === '' || ! $this->waha->isConfigured()) {
+        if (! $company?->isPro() || $digits === '') {
             return false;
         }
 
@@ -222,17 +222,32 @@ class ProductionStageNotifier
             return false;
         }
 
-        $session = $this->waha->getSession($company->whatsapp_session_name);
-        if (($session['status'] ?? null) !== 'WORKING') {
-            return false;
+        $text = $this->render($config['message'], $quote, $company);
+        // Telegram do cliente (quando ele ligou): chega mesmo com o WhatsApp da loja desconectado
+        $telegram = app(\App\Services\Telegram\TelegramCustomers::class)->send($company, $quote->customer?->phone, $text);
+
+        if (! $company->whatsapp_session_name || ! $this->waha->isConfigured()) {
+            return $telegram;
         }
 
-        $chatId = $this->waha->chatIdFor($company->whatsapp_session_name, $digits);
-        if ($chatId === null) {
-            return false;
-        }
+        try {
+            $session = $this->waha->getSession($company->whatsapp_session_name);
+            if (($session['status'] ?? null) !== 'WORKING') {
+                return $telegram;
+            }
 
-        $this->waha->sendText($company->whatsapp_session_name, $chatId, $this->render($config['message'], $quote, $company));
+            $chatId = $this->waha->chatIdFor($company->whatsapp_session_name, $digits);
+            if ($chatId === null) {
+                return $telegram;
+            }
+
+            $this->waha->sendText($company->whatsapp_session_name, $chatId, $text);
+        } catch (\Throwable $e) {
+            if (! $telegram) {
+                throw $e;
+            }
+            Log::warning("Aviso pelo WhatsApp não enviado, foi só pelo Telegram (venda {$quote->id}, {$event}): ".$e->getMessage());
+        }
 
         return true;
     }

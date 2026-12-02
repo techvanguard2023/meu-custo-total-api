@@ -23,6 +23,13 @@ class WhatsAppMessenger
      */
     public function deliverMessages(Company $company, ?string $phone, array $messages): array
     {
+        $telegram = $this->telegram()->deliverMessages($company, $phone, $messages);
+
+        return $this->withTelegram($this->whatsAppMessages($company, $phone, $messages), $telegram);
+    }
+
+    private function whatsAppMessages(Company $company, ?string $phone, array $messages): array
+    {
         $digits = preg_replace('/\D/', '', (string) $phone);
         if ($digits === '') {
             return ['sent' => false, 'reason' => 'no_phone'];
@@ -70,6 +77,19 @@ class WhatsAppMessenger
      */
     public function deliver(Company $company, ?string $phone, string $message): array
     {
+        $telegram = $this->telegram()->send($company, $phone, $message);
+
+        return $this->withTelegram($this->whatsAppText($company, $phone, $message), $telegram);
+    }
+
+    /** Só pelo WhatsApp (ex.: o convite para o cliente ligar o Telegram). */
+    public function deliverWhatsAppOnly(Company $company, ?string $phone, string $message): array
+    {
+        return $this->whatsAppText($company, $phone, $message);
+    }
+
+    private function whatsAppText(Company $company, ?string $phone, string $message): array
+    {
         $digits = preg_replace('/\D/', '', (string) $phone);
 
         if ($digits === '') {
@@ -109,8 +129,17 @@ class WhatsAppMessenger
      */
     public function deliverImage(Company $company, ?string $phone, ?string $jpeg, string $caption): array
     {
+        $telegram = $jpeg !== null
+            ? $this->telegram()->sendImage($company, $phone, $jpeg, 'imagem.jpg', $caption)
+            : $this->telegram()->send($company, $phone, $caption);
+
+        return $this->withTelegram($this->whatsAppImage($company, $phone, $jpeg, $caption), $telegram);
+    }
+
+    private function whatsAppImage(Company $company, ?string $phone, ?string $jpeg, string $caption): array
+    {
         if ($jpeg === null) {
-            return $this->deliver($company, $phone, $caption);
+            return $this->whatsAppText($company, $phone, $caption);
         }
 
         $digits = preg_replace('/\D/', '', (string) $phone);
@@ -145,15 +174,36 @@ class WhatsAppMessenger
         } catch (\Throwable $e) {
             Log::warning("Imagem pelo WhatsApp não enviada, indo só o texto (empresa {$company->id}): ".$e->getMessage());
 
-            return $this->deliver($company, $phone, $caption);
+            return $this->whatsAppText($company, $phone, $caption);
         }
     }
 
     /**
-     * Aviso pra própria loja, no número conectado ("mensagem para você") — mesmo jeito do aviso de
-     * atendimento humano. Falha aqui nunca derruba quem chamou.
+     * Aviso pra própria loja: no número conectado ("mensagem para você") e no Telegram do dono, quando ligado
+     * (Integrações → Avisos no Telegram). True se chegou por algum dos dois. Falha aqui nunca derruba quem chamou.
      */
+    /**
+     * O cliente ligou o Telegram ("Meus pedidos" ou convite da loja, ver TelegramCustomers): o aviso também vai
+     * para lá, e conta como enviado mesmo com o WhatsApp da loja fora do ar.
+     */
+    private function withTelegram(array $result, bool $telegram): array
+    {
+        return $telegram && ! $result['sent'] ? ['sent' => true, 'reason' => null, 'via' => 'telegram'] : $result;
+    }
+
+    private function telegram(): \App\Services\Telegram\TelegramCustomers
+    {
+        return app(\App\Services\Telegram\TelegramCustomers::class);
+    }
+
     public function notifyStore(Company $company, string $message): bool
+    {
+        $telegram = app(\App\Services\Telegram\TelegramAlerts::class)->send($company, $message);
+
+        return $this->notifyStoreWhatsApp($company, $message) || $telegram;
+    }
+
+    private function notifyStoreWhatsApp(Company $company, string $message): bool
     {
         if (! $company->isPro() || ! $company->whatsapp_session_name || ! $this->waha->isConfigured()) {
             return false;

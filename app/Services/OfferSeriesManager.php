@@ -34,6 +34,44 @@ class OfferSeriesManager
         return $session;
     }
 
+    /**
+     * Ofertas num grupo ou canal do Telegram que a loja já criou e em que pôs o bot como administrador. Um destino
+     * só (o grupo do Telegram comporta 200 mil pessoas): o id fica em channel_jid, como o canal do WhatsApp.
+     */
+    public function createTelegram(Company $company, array $data): OfferSeries
+    {
+        $bot = app(\App\Services\Telegram\TelegramBot::class);
+        $chat = \App\Models\TelegramChat::where('company_id', $company->id)->findOrFail($data['telegram_chat_id']);
+        $chat = $bot->refreshChat($company, $chat);
+
+        if (! $chat->usable()) {
+            throw ValidationException::withMessages(['telegram_chat_id' => $chat->isChannel()
+                ? 'O bot precisa ser administrador do canal, com permissão de publicar mensagens.'
+                : 'O bot não está mais nesse grupo (ou não pode escrever nele). Adicione-o de novo como administrador.']);
+        }
+
+        $taken = OfferSeries::where('company_id', $company->id)->where('platform', OfferSeries::PLATFORM_TELEGRAM)
+            ->where('channel_jid', (string) $chat->chat_id)->exists();
+        if ($taken) {
+            throw ValidationException::withMessages(['telegram_chat_id' => 'Esse grupo/canal já recebe ofertas.']);
+        }
+
+        $name = trim((string) ($data['name'] ?? '')) ?: (string) $chat->title;
+
+        return OfferSeries::create([
+            'company_id' => $company->id,
+            'platform' => OfferSeries::PLATFORM_TELEGRAM,
+            'kind' => OfferSeries::KIND_CHANNEL,
+            'purpose' => $data['purpose'] ?? OfferSeries::PURPOSE_STORE,
+            'name' => mb_substr($name !== '' ? $name : 'Ofertas no Telegram', 0, 60),
+            'description' => $data['description'] ?? null,
+            'slug' => $this->freeSlug($name !== '' ? $name : 'ofertas-telegram'),
+            'capacity' => 900,
+            'channel_jid' => (string) $chat->chat_id,
+            'channel_invite' => $bot->inviteLink($company, $chat),
+        ])->load('groups');
+    }
+
     public function create(Company $company, array $data): OfferSeries
     {
         $session = $this->ensureConnected($company);

@@ -12,13 +12,17 @@ class OfferSeries extends Model
     public const KIND_GROUP = 'group';
     public const KIND_CHANNEL = 'channel';
 
+    /** Onde ficam os grupos/canal: no WhatsApp (o sistema cria) ou no Telegram (a loja cria e põe o bot como admin). */
+    public const PLATFORM_WHATSAPP = 'whatsapp';
+    public const PLATFORM_TELEGRAM = 'telegram';
+
     protected $table = 'offer_series';
 
     public const PURPOSE_STORE = 'store';       // produtos da loja (link do catálogo)
 
     public const PURPOSE_AFFILIATE = 'affiliate'; // achadinhos de outras lojas (link de afiliado)
 
-    protected $fillable = ['company_id', 'kind', 'purpose', 'affiliate_disclosure', 'name', 'description', 'image_path', 'image_all_groups', 'slug', 'capacity', 'backup_admin_phone', 'channel_jid', 'channel_invite', 'active', 'coupon_id'];
+    protected $fillable = ['company_id', 'platform', 'kind', 'purpose', 'affiliate_disclosure', 'name', 'description', 'image_path', 'image_all_groups', 'slug', 'capacity', 'backup_admin_phone', 'channel_jid', 'channel_invite', 'active', 'coupon_id'];
 
     protected $casts = [
         'active' => 'boolean',
@@ -52,6 +56,12 @@ class OfferSeries extends Model
     public function currentGroup(): ?OfferGroup
     {
         return $this->groups()->reorder('number', 'desc')->first();
+    }
+
+    /** Telegram: um destino só (grupo ou canal, o id fica em channel_jid) — o grupo do Telegram não lota. */
+    public function isTelegram(): bool
+    {
+        return $this->platform === self::PLATFORM_TELEGRAM;
     }
 
     public function isChannel(): bool

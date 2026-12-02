@@ -605,6 +605,13 @@ class QuoteController extends Controller
             return $created;
         });
 
+        // Pedido novo no Telegram do dono (Integrações → Avisos no Telegram)
+        try {
+            app(\App\Services\Telegram\TelegramAlerts::class)->newOrder($request->user()->company, collect($quotes));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Aviso de pedido novo no Telegram não enviado: '.$e->getMessage());
+        }
+
         $payload = collect($quotes)->map(fn (Quote $q) => $q->fresh()->load(['customer', ...Product::displayRelations('items.product')])->toArray())->values()->all();
         if ($couponRejected) {
             $payload[0]['coupon_rejected'] = $couponRejected;

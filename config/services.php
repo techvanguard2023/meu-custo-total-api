@@ -35,6 +35,19 @@ return [
         ],
     ],
 
+    // Bot API do Telegram (cada loja usa o bot dela; a URL só muda em teste)
+    'telegram' => [
+        'api_url' => env('TELEGRAM_API_URL', 'https://api.telegram.org'),
+        // Bot da plataforma (avisos da loja no Telegram do dono): criado no @BotFather pela equipe
+        'platform_token' => env('PLATFORM_TELEGRAM_BOT_TOKEN'),
+        'platform_username' => env('PLATFORM_TELEGRAM_BOT_USERNAME'),
+        // Segredo do webhook (telegram:set-webhook). Vazio = sem webhook: o app lê as atualizações quando precisa
+        'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
+        // Atendimento pelo bot da loja (fase 5): endereço público https onde o Telegram entrega as mensagens.
+        // Vazio = APP_URL.
+        'bot_webhook_base' => env('TELEGRAM_BOT_WEBHOOK_BASE'),
+    ],
+
     'stripe' => [
         'price_essential' => env('STRIPE_PRICE_ESSENTIAL'),
         'price_pro' => env('STRIPE_PRICE_PRO'),
@@ -52,6 +65,9 @@ return [
     'n8n' => [
         'offer_text_webhook' => env('N8N_OFFER_TEXT_WEBHOOK_URL'),
         'webhook_secret' => env('N8N_WEBHOOK_SECRET'),
+        // Webhook do fluxo do bot de atendimento (o mesmo que o WAHA chama): o atendimento pelo Telegram repassa
+        // as conversas para ele no formato do WAHA. Vazio = sem atendimento pelo Telegram.
+        'bot_webhook' => env('N8N_BOT_WEBHOOK_URL'),
     ],
 
     // Custos da OpenAI na área admin (Financeiro): chave de ADMINISTRADOR da organização (sk-admin-...), só leitura

@@ -160,6 +160,12 @@ class CustomerPortal
         // Código usado: apaga os dessa pessoa (não dá pra reaproveitar)
         DB::table('customer_login_codes')->where('company_id', $company->id)->where('scope', $scope)->where('phone_key', $phoneKey)->delete();
 
+        return $this->createSession($company, $phoneKey, $scope);
+    }
+
+    /** Sessão nova para um telefone já confirmado (código do WhatsApp ou contato do Telegram). Devolve o token. */
+    public function createSession(Company $company, string $phoneKey, string $scope = self::SCOPE_CUSTOMER): string
+    {
         $token = Str::random(64);
         DB::table('customer_portal_sessions')->insert([
             'company_id' => $company->id,

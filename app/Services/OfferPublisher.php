@@ -10,6 +10,12 @@ use App\Models\OfferPost;
 use App\Models\OfferSeries;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\Offers\OfferTransport;
+use App\Services\Offers\TelegramOfferTransport;
+use App\Services\Offers\WhatsAppOfferTransport;
+use App\Services\Telegram\TelegramBot;
+use App\Services\Telegram\TelegramClient;
+use App\Services\Telegram\TelegramException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -34,7 +40,7 @@ class OfferPublisher
         $series = OfferSeries::where('company_id', $company->id)->where('active', true)->where('purpose', $purpose)->with('groups')->get();
 
         return $series->flatMap(fn (OfferSeries $s) => $s->isChannel()
-            ? [['series' => $s, 'group' => null, 'jid' => $s->channel_jid, 'label' => "{$s->name} (canal)"]]
+            ? [['series' => $s, 'group' => null, 'jid' => $s->channel_jid, 'label' => $s->isTelegram() ? "{$s->name} (Telegram)" : "{$s->name} (canal)"]]
             : $s->groups->map(fn ($g) => ['series' => $s, 'group' => $g, 'jid' => $g->jid, 'label' => $s->groupName($g->number)]));
     }
 
@@ -176,40 +182,41 @@ class OfferPublisher
         }
     }
 
-    /** Manda a entrega pendente mais antiga da loja. Sem WhatsApp conectado, espera (até 24h). */
-    public function sendNext(Company $company): ?OfferDelivery
+    /**
+     * Manda a entrega pendente mais antiga da loja ($platform: só as do WhatsApp ou só as do Telegram). Com o
+     * WhatsApp ou o bot do Telegram desconectado, as entregas dele esperam (até 24h) — e uma não trava a outra.
+     */
+    public function sendNext(Company $company, ?string $platform = null): ?OfferDelivery
     {
-        $delivery = OfferDelivery::where('company_id', $company->id)
-            ->where('status', OfferDelivery::STATUS_PENDING)
-            ->orderBy('id')
-            ->first();
+        $transports = [];
+        foreach ($platform ? [$platform] : [OfferSeries::PLATFORM_WHATSAPP, OfferSeries::PLATFORM_TELEGRAM] as $p) {
+            $transport = $this->transport($company, $p);
+            if ($transport) {
+                $transports[$p] = $transport;
+            } else {
+                $this->pendingFor($company, [$p])->where('created_at', '<', now()->subDay())
+                    ->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => $p === OfferSeries::PLATFORM_TELEGRAM ? 'Telegram desconectado' : 'WhatsApp desconectado']);
+            }
+        }
+        if (! $transports) {
+            return null;
+        }
 
+        $delivery = $this->pendingFor($company, array_keys($transports))->with('series')->orderBy('id')->first();
         if (! $delivery) {
             return null;
         }
 
-        $session = $company->whatsapp_session_name;
-        $connected = $company->isPro() && $session && $this->waha->isConfigured()
-            && (($this->waha->getSession($session)['status'] ?? null) === 'WORKING');
-
-        if (! $connected) {
-            if ($delivery->created_at->lt(now()->subDay())) {
-                OfferDelivery::where('company_id', $company->id)->where('status', OfferDelivery::STATUS_PENDING)
-                    ->where('created_at', '<', now()->subDay())
-                    ->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => 'WhatsApp desconectado']);
-            }
-
-            return null;
-        }
+        $transport = $transports[$delivery->series?->platform ?? OfferSeries::PLATFORM_WHATSAPP];
 
         // Recado de texto (redes sociais): vai como está, com a prévia do primeiro link
         if ($delivery->post?->message !== null && $delivery->post?->product_id === null && $delivery->post?->affiliate_offer_id === null && $delivery->post?->coupon_id === null) {
             try {
-                $this->waha->sendText($session, $delivery->target_jid, $delivery->post->message, true);
+                $transport->sendText($delivery->target_jid, $delivery->post->message, true);
                 $delivery->update(['status' => OfferDelivery::STATUS_SENT, 'sent_at' => now(), 'error' => null]);
             } catch (Throwable $e) {
                 Log::warning("Ofertas: envio do recado {$delivery->id} falhou (empresa {$company->id}): {$e->getMessage()}");
-                $delivery->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => Str::limit($e->getMessage(), 250)]);
+                $this->failed($delivery, $e);
             }
 
             return $delivery;
@@ -217,7 +224,7 @@ class OfferPublisher
 
         // Achadinho: confere de novo na hora de enviar (pode ter vencido, sido desligado ou excluído na fila)
         if (str_starts_with((string) $delivery->post?->origin, 'affiliate')) {
-            return $this->sendAffiliate($company, $session, $delivery);
+            return $this->sendAffiliate($company, $transport, $delivery);
         }
 
         // Post de cupom: confere de novo na hora de enviar (pode ter vencido ou esgotado na fila)
@@ -231,11 +238,11 @@ class OfferPublisher
             }
 
             try {
-                $this->waha->sendText($session, $delivery->target_jid, $this->couponMessage($company, $coupon, $delivery->post->code), true);
+                $transport->sendText($delivery->target_jid, $this->couponMessage($company, $coupon, $delivery->post->code), true);
                 $delivery->update(['status' => OfferDelivery::STATUS_SENT, 'sent_at' => now(), 'error' => null]);
             } catch (Throwable $e) {
                 Log::warning("Ofertas: envio do cupom {$delivery->id} falhou (empresa {$company->id}): {$e->getMessage()}");
-                $delivery->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => Str::limit($e->getMessage(), 250)]);
+                $this->failed($delivery, $e);
             }
 
             return $delivery;
@@ -253,15 +260,15 @@ class OfferPublisher
             $image = $this->imageBytes($product);
 
             if ($image) {
-                $this->waha->sendImage($session, $delivery->target_jid, $image['bytes'], $image['mimetype'], 'oferta.'.$image['ext'], $caption);
+                $transport->sendImage($delivery->target_jid, $image['bytes'], $image['mimetype'], 'oferta.'.$image['ext'], $caption);
             } else {
-                $this->waha->sendText($session, $delivery->target_jid, $caption, true);
+                $transport->sendText($delivery->target_jid, $caption, true);
             }
 
             $delivery->update(['status' => OfferDelivery::STATUS_SENT, 'sent_at' => now(), 'error' => null]);
         } catch (Throwable $e) {
             Log::warning("Ofertas: envio {$delivery->id} falhou (empresa {$company->id}): {$e->getMessage()}");
-            $delivery->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => Str::limit($e->getMessage(), 250)]);
+            $this->failed($delivery, $e);
         }
 
         return $delivery;
@@ -310,7 +317,7 @@ class OfferPublisher
         return implode("\n", $lines);
     }
 
-    private function sendAffiliate(Company $company, string $session, OfferDelivery $delivery): OfferDelivery
+    private function sendAffiliate(Company $company, OfferTransport $transport, OfferDelivery $delivery): OfferDelivery
     {
         $offer = $delivery->post->affiliate_offer_id ? AffiliateOffer::find($delivery->post->affiliate_offer_id) : null;
         $reason = $offer ? $offer->unavailableReason() : 'Achadinho excluído';
@@ -328,15 +335,15 @@ class OfferPublisher
             $image = $this->imageFromPath($offer->image_path);
 
             if ($image) {
-                $this->waha->sendImage($session, $delivery->target_jid, $image['bytes'], $image['mimetype'], 'oferta.'.$image['ext'], $caption);
+                $transport->sendImage($delivery->target_jid, $image['bytes'], $image['mimetype'], 'oferta.'.$image['ext'], $caption);
             } else {
-                $this->waha->sendText($session, $delivery->target_jid, $caption, true);
+                $transport->sendText($delivery->target_jid, $caption, true);
             }
 
             $delivery->update(['status' => OfferDelivery::STATUS_SENT, 'sent_at' => now(), 'error' => null]);
         } catch (Throwable $e) {
             Log::warning("Achadinhos: envio {$delivery->id} falhou (empresa {$company->id}): {$e->getMessage()}");
-            $delivery->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => Str::limit($e->getMessage(), 250)]);
+            $this->failed($delivery, $e);
         }
 
         return $delivery;
@@ -547,5 +554,44 @@ class OfferPublisher
             },
             'ext' => $ext,
         ];
+    }
+
+    /** Entregas pendentes da loja que saem pelas plataformas pedidas (sem série = de antes do Telegram: WhatsApp). */
+    private function pendingFor(Company $company, array $platforms)
+    {
+        return OfferDelivery::where('company_id', $company->id)
+            ->where('status', OfferDelivery::STATUS_PENDING)
+            ->where(function ($q) use ($platforms) {
+                $q->whereHas('series', fn ($s) => $s->whereIn('platform', $platforms));
+                if (in_array(OfferSeries::PLATFORM_WHATSAPP, $platforms, true)) {
+                    $q->orWhereNull('offer_series_id');
+                }
+            });
+    }
+
+    /** Por onde postar agora: o WhatsApp conectado (sessão WORKING) ou o bot do Telegram. Null = desconectado. */
+    private function transport(Company $company, string $platform): ?OfferTransport
+    {
+        if ($platform === OfferSeries::PLATFORM_TELEGRAM) {
+            $bot = app(TelegramBot::class);
+
+            return $bot->connected($company) ? new TelegramOfferTransport(app(TelegramClient::class), (string) $bot->token($company)) : null;
+        }
+
+        $session = $company->whatsapp_session_name;
+        $connected = $company->isPro() && $session && $this->waha->isConfigured()
+            && (($this->waha->getSession($session)['status'] ?? null) === 'WORKING');
+
+        return $connected ? new WhatsAppOfferTransport($this->waha, $session) : null;
+    }
+
+    /** Envio recusado. "Muitas mensagens" do Telegram não é falha: a entrega espera e sai na próxima volta da fila. */
+    private function failed(OfferDelivery $delivery, Throwable $e): void
+    {
+        if ($e instanceof TelegramException && $e->retryAfter > 0) {
+            return;
+        }
+
+        $delivery->update(['status' => OfferDelivery::STATUS_FAILED, 'error' => Str::limit($e->getMessage(), 250)]);
     }
 }

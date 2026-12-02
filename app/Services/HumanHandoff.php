@@ -68,6 +68,17 @@ class HumanHandoff
     private function alertAttendant(Company $company, WhatsappHandoff $handoff): void
     {
         try {
+            $until = $handoff->paused_until->copy()->timezone($company->timezone ?: 'America/Sao_Paulo')->format('H:i');
+
+            $text = "*Atendimento humano solicitado*\n"
+                .'Cliente: '.($handoff->customer_name ?: 'não informado')."\n"
+                ."Conversa: https://wa.me/{$handoff->phone}\n"
+                .($handoff->reason ? "Motivo: {$handoff->reason}\n" : '')
+                .'O bot fica pausado nessa conversa por '.self::PAUSE_HOURS."h (até {$until}).";
+
+            // Telegram do dono (quando ligado): chega mesmo com o celular da loja longe
+            app(\App\Services\Telegram\TelegramAlerts::class)->send($company, $text);
+
             if (! $company->whatsapp_session_name || ! $this->waha->isConfigured()) {
                 return;
             }
@@ -77,14 +88,6 @@ class HumanHandoff
             if (($session['status'] ?? null) !== 'WORKING' || ! $self) {
                 return;
             }
-
-            $until = $handoff->paused_until->copy()->timezone($company->timezone ?: 'America/Sao_Paulo')->format('H:i');
-
-            $text = "*Atendimento humano solicitado*\n"
-                .'Cliente: '.($handoff->customer_name ?: 'não informado')."\n"
-                ."Conversa: https://wa.me/{$handoff->phone}\n"
-                .($handoff->reason ? "Motivo: {$handoff->reason}\n" : '')
-                .'O bot fica pausado nessa conversa por '.self::PAUSE_HOURS."h (até {$until}).";
 
             $this->waha->sendText($company->whatsapp_session_name, $self, $text);
         } catch (\Throwable $e) {

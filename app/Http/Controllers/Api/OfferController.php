@@ -75,6 +75,18 @@ class OfferController extends Controller
     {
         $this->requirePro($request, 'Grupos de ofertas');
 
+        // Telegram: grupo ou canal que a loja já tem, com o bot dela como administrador
+        if ($request->input('platform') === OfferSeries::PLATFORM_TELEGRAM) {
+            $data = $request->validate([
+                'purpose' => ['sometimes', Rule::in([OfferSeries::PURPOSE_STORE, OfferSeries::PURPOSE_AFFILIATE])],
+                'telegram_chat_id' => ['required', 'integer'],
+                'name' => ['nullable', 'string', 'max:60'],
+                'description' => ['nullable', 'string', 'max:500'],
+            ], ['telegram_chat_id.required' => 'Escolha o grupo ou canal do Telegram.']);
+
+            return response()->json($this->seriesPayload($this->manager->createTelegram($request->user()->company, $data)->load('company')), 201);
+        }
+
         $data = $request->validate([
             'kind' => ['required', Rule::in([OfferSeries::KIND_GROUP, OfferSeries::KIND_CHANNEL])],
             // Produtos da loja ou achadinhos (links de afiliado) — uma série recebe só o seu tipo
@@ -189,9 +201,13 @@ class OfferController extends Controller
     {
         $this->requirePro($request, 'Grupos de ofertas');
         $this->authorizeSeries($request, $series);
+        // O que ainda estava na fila pra este destino não sai mais
+        \App\Models\OfferDelivery::where('offer_series_id', $series->id)->where('status', \App\Models\OfferDelivery::STATUS_PENDING)->delete();
         $series->delete();
 
-        return response()->json(['message' => 'Removido do sistema. Os grupos/canal continuam no WhatsApp.']);
+        return response()->json(['message' => $series->isTelegram()
+            ? 'Removido do sistema. O grupo/canal continua no Telegram.'
+            : 'Removido do sistema. Os grupos/canal continuam no WhatsApp.']);
     }
 
     /** Botão "Atualizar": confere a lotação agora (e abre o próximo grupo, se precisar). */
@@ -442,6 +458,11 @@ class OfferController extends Controller
     {
         return [
             'id' => $series->id,
+            'platform' => $series->platform ?? OfferSeries::PLATFORM_WHATSAPP,
+            // Telegram: grupo, supergrupo ou canal (pra tela dizer o que é)
+            'telegram_type' => $series->isTelegram()
+                ? \App\Models\TelegramChat::where('company_id', $series->company_id)->where('chat_id', (int) $series->channel_jid)->value('type')
+                : null,
             'kind' => $series->kind,
             'purpose' => $series->purpose,
             'affiliate_disclosure' => $series->affiliate_disclosure,

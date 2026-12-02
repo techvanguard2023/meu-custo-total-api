@@ -27,7 +27,8 @@ class ResolveBotSession
             return $next($request);
         }
 
-        $company = Company::where('whatsapp_session_name', $session)->first();
+        // Atendimento pelo Telegram (fase 5) em loja sem WhatsApp conectado: a sessão é o endereço (slug) da loja
+        $company = Company::where('whatsapp_session_name', $session)->first() ?? Company::where('slug', $session)->first();
         abort_unless($company, 404, 'Nenhuma loja está conectada com esta sessão do WhatsApp.');
 
         // O bot age como o dono da loja (é quem responde pela conta); as rotas permitidas são só as do bot
