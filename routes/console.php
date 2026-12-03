@@ -35,6 +35,14 @@ Schedule::command('offers:schedule')->everyMinute()->withoutOverlapping(5);
 Schedule::command('offers:send')->everyMinute()->withoutOverlapping(5);
 Schedule::command('offers:check-groups')->everyFifteenMinutes()->withoutOverlapping(14);
 
+// Redes sociais (Pro): publica os posts que chegaram no horário e renova os acessos do Instagram perto de vencer
+Schedule::command('social:publish')->everyMinute()->withoutOverlapping(10);
+Schedule::command('social:refresh-tokens')->dailyAt('04:10');
+// Postagem automática: põe na fila o produto da vez nos dias e horários de cada loja
+Schedule::command('social:schedule')->everyMinute()->withoutOverlapping(10);
+// Números dos posts publicados (alcance, curtidas, comentários...)
+Schedule::command('social:metrics')->hourlyAt(20)->withoutOverlapping(50);
+
 // Sessões de login sem uso há 60 dias e tokens vencidos (ex: "Entrar como") são apagados
 Schedule::command('tokens:prune')->dailyAt('03:45');
 

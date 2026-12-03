@@ -17,6 +17,14 @@ class PlatformSetting extends Model
     public const PAGBANK_VISIBLE = 'pagbank_visible';
 
     /**
+     * Postar e agendar no Instagram / na Página do Facebook (Configurações → Redes sociais). Cada rede separada, porque a
+     * Meta aprova as permissões de cada uma em momentos diferentes. Começam escondidas; admins sempre veem.
+     */
+    public const INSTAGRAM_VISIBLE = 'instagram_visible';
+
+    public const FACEBOOK_VISIBLE = 'facebook_visible';
+
+    /**
      * Nome da sessão da WAHA do WhatsApp da plataforma (suporte, mensagens do admin), criada em Admin → Sistema.
      * Vazio = usa PLATFORM_WAHA_SESSION do .env (como era antes de dar para conectar pelo painel).
      */
@@ -26,7 +34,27 @@ class PlatformSetting extends Model
         self::ALEXA_VISIBLE => false,
         self::MERCADOPAGO_VISIBLE => true,
         self::PAGBANK_VISIBLE => true,
+        self::INSTAGRAM_VISIBLE => false,
+        self::FACEBOOK_VISIBLE => false,
     ];
+
+    /**
+     * A rede social (instagram|facebook) está liberada para este usuário? Escondida no admin, só os admins da
+     * plataforma veem (para testar) e os posts agendados das lojas ficam pausados até religar.
+     */
+    public static function socialVisible(string $network, ?User $user): bool
+    {
+        if ($user?->isPlatformAdmin()) {
+            return true;
+        }
+        $key = match ($network) {
+            'instagram' => self::INSTAGRAM_VISIBLE,
+            'facebook' => self::FACEBOOK_VISIBLE,
+            default => null,
+        };
+
+        return $key !== null && (bool) self::get($key);
+    }
 
     /**
      * O gateway aparece para este usuário? Escondido no admin, só os admins da plataforma veem (para testar). A

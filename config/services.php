@@ -178,6 +178,24 @@ return [
         'demo_email' => env('ALEXA_DEMO_EMAIL'),
     ],
 
+    // Instagram (Login do Instagram, conta profissional): app da Meta → Instagram → "API setup with Instagram login".
+    // Redirect padrão: APP_URL/api/v1/instagram/callback (cadastre o mesmo no app da Meta).
+    'instagram' => [
+        'client_id' => env('INSTAGRAM_CLIENT_ID'),
+        'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
+        'redirect_uri' => env('INSTAGRAM_REDIRECT_URI'),
+        'graph_version' => env('INSTAGRAM_GRAPH_VERSION', 'v23.0'),
+    ],
+
+    // Página do Facebook: app da Meta com "Login do Facebook" (pages_show_list, pages_manage_posts, pages_read_engagement).
+    // Redirect padrão: APP_URL/api/v1/facebook/callback (cadastre o mesmo no app da Meta).
+    'facebook' => [
+        'app_id' => env('FACEBOOK_APP_ID'),
+        'app_secret' => env('FACEBOOK_APP_SECRET'),
+        'redirect_uri' => env('FACEBOOK_REDIRECT_URI'),
+        'graph_version' => env('FACEBOOK_GRAPH_VERSION', 'v23.0'),
+    ],
+
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
 
     // Site de apresentação (links de indicação: LANDING_URL/?ref=CODIGO)

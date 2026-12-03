@@ -32,6 +32,8 @@ class ImageOptimizer
         'avatar' => [400, 'webp', 85],
         'visit' => [1600, 'webp', 78],
         'affiliate' => [1200, 'jpeg', 82],
+        // Post no Instagram: a API só aceita JPEG; 1440 é o maior lado que o feed usa
+        'social' => [1440, 'jpeg', 90],
     ];
 
     /** Guarda o arquivo enviado já otimizado em $dir. Devolve o caminho no disco público. */

@@ -22,6 +22,8 @@ class FeatureController extends Controller
             'alexa_visible' => ['sometimes', 'boolean'],
             'mercadopago_visible' => ['sometimes', 'boolean'],
             'pagbank_visible' => ['sometimes', 'boolean'],
+            'instagram_visible' => ['sometimes', 'boolean'],
+            'facebook_visible' => ['sometimes', 'boolean'],
         ]);
         abort_if($data === [], 422, 'Nada para alterar.');
 
@@ -42,6 +44,8 @@ class FeatureController extends Controller
             'alexa_configured' => (bool) config('services.alexa.client_id'),
             'mercadopago_visible' => (bool) PlatformSetting::get(PlatformSetting::MERCADOPAGO_VISIBLE),
             'pagbank_visible' => (bool) PlatformSetting::get(PlatformSetting::PAGBANK_VISIBLE),
+            'instagram_visible' => (bool) PlatformSetting::get(PlatformSetting::INSTAGRAM_VISIBLE),
+            'facebook_visible' => (bool) PlatformSetting::get(PlatformSetting::FACEBOOK_VISIBLE),
         ];
     }
 }

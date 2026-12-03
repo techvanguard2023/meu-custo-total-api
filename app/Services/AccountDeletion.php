@@ -113,6 +113,7 @@ class AccountDeletion
             ->merge(DB::table('affiliate_offers')->where('company_id', $company->id)->whereNotNull('image_path')->pluck('image_path'))
             ->merge($collectionBanners)
             ->merge(DB::table('users')->where('company_id', $company->id)->whereNotNull('avatar_path')->pluck('avatar_path'))
+            ->merge(DB::table('social_posts')->where('company_id', $company->id)->pluck('media')->flatMap(fn ($media) => (array) json_decode((string) $media, true)))
             ->merge($collectionBanners->map(fn ($path) => ShareImageGenerator::pathFor($path)))
             ->merge(DB::table('display_visits')
                 ->join('displays', 'displays.id', '=', 'display_visits.display_id')

@@ -183,6 +183,14 @@ Route::prefix('v1')->group(function () {
     Route::post('/webhooks/mercadopago', MercadoPagoWebhookController::class)->middleware('throttle:300,1');
     // PagBank: volta do Connect (navegador do lojista) e avisos de pagamento
     Route::get('/pagbank/callback', [PagBankController::class, 'callback'])->middleware('throttle:30,1');
+    // Instagram: volta do "Conectar Instagram" e os avisos da Meta (acesso retirado, exclusão de dados), assinados
+    Route::get('/instagram/callback', [\App\Http\Controllers\Api\SocialController::class, 'instagramCallback'])->middleware('throttle:30,1');
+    Route::post('/instagram/deauthorize', [\App\Http\Controllers\Api\SocialController::class, 'instagramDeauthorize'])->middleware('throttle:60,1');
+    Route::post('/instagram/data-deletion', [\App\Http\Controllers\Api\SocialController::class, 'instagramDataDeletion'])->middleware('throttle:60,1');
+    // Facebook: volta do "Conectar Página" e os avisos da Meta
+    Route::get('/facebook/callback', [\App\Http\Controllers\Api\SocialController::class, 'facebookCallback'])->middleware('throttle:30,1');
+    Route::post('/facebook/deauthorize', [\App\Http\Controllers\Api\SocialController::class, 'facebookDeauthorize'])->middleware('throttle:60,1');
+    Route::post('/facebook/data-deletion', [\App\Http\Controllers\Api\SocialController::class, 'facebookDataDeletion'])->middleware('throttle:60,1');
     Route::post('/webhooks/pagbank', PagBankWebhookController::class)->middleware('throttle:300,1');
     // Bot da plataforma no Telegram (avisos da loja): segredo no cabeçalho, ver TelegramWebhookController
     Route::post('/telegram/webhook', \App\Http\Controllers\Api\TelegramWebhookController::class)->middleware('throttle:300,1');
@@ -592,6 +600,24 @@ Route::prefix('v1')->group(function () {
             Route::post('/telegram/alerts/check', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'check'])->middleware('throttle:40,1');
             Route::post('/telegram/alerts/test', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'test'])->middleware('throttle:5,1');
             Route::delete('/telegram/alerts', [\App\Http\Controllers\Api\TelegramAlertsController::class, 'destroy']);
+            // Redes sociais (Pro, só o dono): conectar o Instagram e postar na hora ou agendado
+            Route::get('/social', [\App\Http\Controllers\Api\SocialController::class, 'show']);
+            Route::post('/social/instagram/connect', [\App\Http\Controllers\Api\SocialController::class, 'connectInstagram'])->middleware('throttle:10,1');
+            Route::delete('/social/instagram', [\App\Http\Controllers\Api\SocialController::class, 'disconnectInstagram']);
+            Route::post('/social/facebook/connect', [\App\Http\Controllers\Api\SocialController::class, 'connectFacebook'])->middleware('throttle:10,1');
+            Route::get('/social/facebook/pages/{token}', [\App\Http\Controllers\Api\SocialController::class, 'facebookPages']);
+            Route::post('/social/facebook/select', [\App\Http\Controllers\Api\SocialController::class, 'selectFacebookPage'])->middleware('throttle:10,1');
+            Route::delete('/social/facebook', [\App\Http\Controllers\Api\SocialController::class, 'disconnectFacebook']);
+            Route::get('/social/schedule', [\App\Http\Controllers\Api\SocialController::class, 'schedule']);
+            Route::get('/social/insights', [\App\Http\Controllers\Api\SocialController::class, 'insights']);
+            Route::put('/social/schedule', [\App\Http\Controllers\Api\SocialController::class, 'updateSchedule']);
+            Route::get('/social/posts', [\App\Http\Controllers\Api\SocialController::class, 'posts']);
+            Route::post('/social/posts', [\App\Http\Controllers\Api\SocialController::class, 'storePost'])->middleware('throttle:30,1');
+            Route::post('/social/caption', [\App\Http\Controllers\Api\SocialController::class, 'caption'])->middleware('throttle:30,1');
+            Route::post('/social/story-preview', [\App\Http\Controllers\Api\SocialController::class, 'storyPreview'])->middleware('throttle:40,1');
+            Route::put('/social/posts/{post}', [\App\Http\Controllers\Api\SocialController::class, 'updatePost']);
+            Route::post('/social/posts/{post}/retry', [\App\Http\Controllers\Api\SocialController::class, 'retryPost'])->middleware('throttle:30,1');
+            Route::delete('/social/posts/{post}', [\App\Http\Controllers\Api\SocialController::class, 'destroyPost']);
             Route::get('/offers/schedule', [OfferController::class, 'schedule']);
             Route::put('/offers/schedule', [OfferController::class, 'updateSchedule']);
             Route::post('/offers', [OfferController::class, 'store'])->middleware('throttle:10,1');

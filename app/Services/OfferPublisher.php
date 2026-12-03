@@ -510,7 +510,7 @@ class OfferPublisher
     }
 
     /** Mesmo endereço que o catálogo monta pro produto (categoria/subcategoria/slug). */
-    private function productUrl(Company $company, Product $product): string
+    public function productUrl(Company $company, Product $product): string
     {
         return implode('/', array_filter([
             $company->catalogUrl(),
