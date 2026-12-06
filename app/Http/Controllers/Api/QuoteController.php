@@ -14,11 +14,13 @@ use App\Models\Product;
 use App\Models\ProductVariation;
 use App\Models\Quote;
 use App\Models\QuoteItem;
+use App\Models\QuotePayment;
 use App\Models\SalesChannel;
 use App\Services\AdminAudit;
 use App\Services\Cashback;
 use App\Services\Coupons;
 use App\Services\OptionPicker;
+use App\Services\PaymentReceipts;
 use App\Services\DeliveryCalendar;
 use App\Services\DisplayQr;
 use App\Services\DisplaySales;
@@ -258,6 +260,26 @@ class QuoteController extends Controller
         $quote->load(['customer', 'company', 'items']);
 
         return $notifier->render($quote)->stream("orcamento-{$quote->id}.pdf");
+    }
+
+    /**
+     * GET /quotes/{quote}/receipt[?payment=ID] — recibo de pagamento em PDF: do total já recebido da venda ou,
+     * com `payment`, de um pagamento só (uma linha do registro de pagamentos).
+     */
+    public function receipt(Request $request, Quote $quote, PaymentReceipts $receipts)
+    {
+        $this->authorizeCompany($request, $quote);
+
+        $payment = null;
+        if ($request->filled('payment')) {
+            $payment = QuotePayment::where('quote_id', $quote->id)->find((int) $request->query('payment'));
+            abort_unless($payment, 404, 'Pagamento não encontrado nesta venda.');
+        }
+        if ($reason = $receipts->refusal($quote, $payment)) {
+            abort(422, $reason);
+        }
+
+        return $receipts->render($quote, $payment)->stream($receipts->filename($quote, $payment));
     }
 
     /**

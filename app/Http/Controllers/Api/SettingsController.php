@@ -380,6 +380,47 @@ class SettingsController extends Controller
         return response()->json(['name' => $company->name]);
     }
 
+    /** GET /settings/receipt — dados da loja que saem no recibo de pagamento. */
+    public function receipt(Request $request)
+    {
+        return response()->json($this->receiptPayload($request->user()->company));
+    }
+
+    /** PUT /settings/receipt — CPF/CNPJ, endereço e cidade do recibo (tudo opcional). */
+    public function updateReceipt(Request $request)
+    {
+        $data = $request->validate([
+            'receipt_tax_id' => ['nullable', 'string', 'max:20', function ($attribute, $value, $fail) {
+                if (! in_array(strlen(preg_replace('/\D/', '', (string) $value)), [11, 14], true)) {
+                    $fail('Informe um CPF (11 números) ou um CNPJ (14 números).');
+                }
+            }],
+            'receipt_address' => ['nullable', 'string', 'max:255'],
+            'receipt_city' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $clean = fn ($v) => ($v = trim((string) $v)) === '' ? null : $v;
+        $company = $request->user()->company;
+        $company->update([
+            'receipt_tax_id' => ($digits = preg_replace('/\D/', '', (string) ($data['receipt_tax_id'] ?? ''))) === '' ? null : $digits,
+            'receipt_address' => $clean($data['receipt_address'] ?? null),
+            'receipt_city' => $clean($data['receipt_city'] ?? null),
+        ]);
+
+        return response()->json($this->receiptPayload($company->fresh()));
+    }
+
+    private function receiptPayload(Company $company): array
+    {
+        return [
+            'receipt_tax_id' => $company->receipt_tax_id,
+            'receipt_address' => $company->receipt_address,
+            'receipt_city' => $company->receipt_city,
+            // Sem endereço próprio, o recibo usa o do catálogo
+            'catalog_address' => $company->catalog_address,
+        ];
+    }
+
     /** Nicho da empresa: só muda nomes nas telas e as categorias padrão sugeridas — nada do que já foi cadastrado. */
     public function updateSegment(Request $request)
     {

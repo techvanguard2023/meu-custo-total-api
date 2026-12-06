@@ -420,6 +420,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/whatsapp/order-notes', [QuoteController::class, 'botOrderNote']);
             Route::post('/quotes/external-quote-request', [QuoteRequestController::class, 'externalStore']);
             Route::get('/quotes/{quote}/pdf', [QuoteController::class, 'pdf']);
+            // Recibo de pagamento em PDF: do total recebido ou de um pagamento (?payment=ID)
+            Route::get('/quotes/{quote}/receipt', [QuoteController::class, 'receipt']);
             // Enviar o orçamento (PDF sem custos) pelo WhatsApp da loja; sem conexão, volta o resumo para o wa.me
             Route::post('/quotes/{quote}/whatsapp', [QuoteController::class, 'sendWhatsApp'])->middleware('throttle:20,1');
             // Entrega dividida: entregar o que já está pronto (o pedido continua um só)
@@ -510,6 +512,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/settings/fixed-costs/preview', [SettingsController::class, 'fixedCostsPreview']);
             Route::put('/settings/segment', [SettingsController::class, 'updateSegment']);
             Route::put('/settings/name', [SettingsController::class, 'updateName']);
+            Route::get('/settings/receipt', [SettingsController::class, 'receipt']);
+            Route::put('/settings/receipt', [SettingsController::class, 'updateReceipt']);
             Route::put('/settings/cashback', [SettingsController::class, 'updateCashback']);
             Route::get('/settings/cashback/retroactive', [SettingsController::class, 'cashbackRetroactivePreview']);
             Route::post('/settings/cashback/retroactive', [SettingsController::class, 'cashbackRetroactiveApply']);
