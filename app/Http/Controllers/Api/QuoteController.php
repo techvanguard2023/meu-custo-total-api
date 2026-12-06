@@ -1545,7 +1545,13 @@ class QuoteController extends Controller
             abort_unless($product, 404, 'Produto não encontrado.');
 
             // Grades de opções (acabamento etc.): por id (app e catálogo) ou por nome (bot do WhatsApp)
-            $options = OptionPicker::resolve($product, (array) ($line['option_ids'] ?? []), (array) ($line['option_labels'] ?? []));
+            $optionIds = (array) ($line['option_ids'] ?? []);
+            $optionLabels = (array) ($line['option_labels'] ?? []);
+            if (! $product->has_variations) {
+                // Produto sem variações: "variação" que é o nome de uma opção ("Redondos" do MODELO) vira a opção
+                $optionIds = OptionPicker::withVariationLabel($product, $optionIds, $optionLabels, (string) ($line['variation_label'] ?? ''));
+            }
+            $options = OptionPicker::resolve($product, $optionIds, $optionLabels);
 
             $variation = null;
             $variationId = $line['product_variation_id'] ?? null;

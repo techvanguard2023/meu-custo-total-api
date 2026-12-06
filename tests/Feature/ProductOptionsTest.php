@@ -172,6 +172,36 @@ class ProductOptionsTest extends TestCase
         ])->assertStatus(422)->assertJsonPath('message', 'Opção "Cetim" não existe em "Caneca". Opções: Acabamento (Fosco, Brilho, Verniz); Extras (Laço, Cartão).');
     }
 
+    public function test_bot_option_sent_as_variation_counts_as_the_option(): void
+    {
+        // Pedido real que falhou: produto sem variações, o bot mandou "Redondos" (opção do MODELO) como variação
+        $product = $this->product();
+        $integration = $this->user->createToken('whatsapp-bot')->plainTextToken;
+        $cartao = $this->optionId($product, 'Cartão');
+
+        $this->withToken($integration)->postJson('/api/v1/quotes/external-order', [
+            'customer_name' => 'Maria', 'customer_phone' => '21999990000',
+            'products' => [['product_id' => $product['id'], 'quantity' => 1, 'product_variation_id' => 3, 'variation_label' => 'Verniz', 'option_ids' => [$cartao]]],
+        ])->assertSuccessful();
+        $item = \App\Models\QuoteItem::where('product_id', $product['id'])->latest('id')->firstOrFail();
+        $this->assertSame('Caneca — Acabamento: Verniz · Extras: Cartão', $item->description);
+
+        // A grade já escolhida vale: o nome mandado como variação não troca nem duplica
+        $this->app['auth']->forgetGuards();
+        $this->withToken($integration)->postJson('/api/v1/quotes/external-order', [
+            'customer_name' => 'Maria', 'customer_phone' => '21999990000',
+            'products' => [['product_id' => $product['id'], 'quantity' => 1, 'variation_label' => 'Brilho', 'option_labels' => ['Fosco']]],
+        ])->assertSuccessful();
+        $this->assertSame('Caneca — Acabamento: Fosco', \App\Models\QuoteItem::where('product_id', $product['id'])->latest('id')->firstOrFail()->description);
+
+        // Nome que não é opção continua sendo ignorado como variação (e a grade obrigatória ainda é cobrada)
+        $this->app['auth']->forgetGuards();
+        $this->withToken($integration)->postJson('/api/v1/quotes/external-order', [
+            'customer_name' => 'Maria', 'customer_phone' => '21999990000',
+            'products' => [['product_id' => $product['id'], 'quantity' => 1, 'variation_label' => 'Personalizável']],
+        ])->assertStatus(422)->assertJsonPath('message', 'Escolha uma opção de "Acabamento" para o produto "Caneca". Opções: Fosco, Brilho, Verniz.');
+    }
+
     public function test_catalog_exposes_active_options_without_cost(): void
     {
         $product = $this->product(['option_groups' => [

@@ -24,9 +24,7 @@ class OptionPicker
      */
     public static function resolve(Product $product, array $ids = [], array $labels = []): array
     {
-        /** @var Collection<int, ProductOptionGroup> $groups */
-        $groups = $product->relationLoaded('optionGroups') ? $product->optionGroups : $product->optionGroups()->with('options')->get();
-        $groups = $groups->each(fn (ProductOptionGroup $g) => $g->setRelation('options', $g->options->where('active', true)->values()));
+        $groups = self::groups($product);
 
         if ($groups->isEmpty()) {
             // Produto sem grades: o que vier de opções é ignorado (o bot às vezes manda por engano)
@@ -88,6 +86,43 @@ class OptionPicker
             ->groupBy('group')
             ->map(fn ($rows, $group) => $group.': '.$rows->pluck('name')->implode(', '))
             ->implode(' · ');
+    }
+
+    /** Opção ativa do produto com este nome ("Redondos" ou "MODELO: Redondos"), ou null. */
+    public static function findByLabel(Product $product, string $label): ?ProductOption
+    {
+        return self::byLabel(self::groups($product), $label);
+    }
+
+    /**
+     * O bot às vezes manda uma opção como se fosse variação (produto sem variações, "Redondos" do "MODELO" em
+     * variation_label). Se o nome bate com uma opção e a grade dela ainda está sem escolha, entra como opção.
+     *
+     * @return array<int, int|string>  os ids de opção, com a dela no fim quando couber
+     */
+    public static function withVariationLabel(Product $product, array $ids, array $labels, string $variationLabel): array
+    {
+        $variationLabel = trim($variationLabel);
+        $option = $variationLabel === '' ? null : self::findByLabel($product, $variationLabel);
+        if (! $option) {
+            return $ids;
+        }
+
+        $all = self::groups($product)->flatMap->options;
+        $taken = collect($ids)->map(fn ($id) => $all->firstWhere('id', (int) $id))
+            ->concat(collect($labels)->map(fn ($label) => self::findByLabel($product, (string) $label)))
+            ->filter()
+            ->contains(fn (ProductOption $o) => $o->product_option_group_id === $option->product_option_group_id);
+
+        return $taken ? $ids : [...$ids, $option->id];
+    }
+
+    /** @return Collection<int, ProductOptionGroup> grades do produto, só com as opções ativas */
+    private static function groups(Product $product): Collection
+    {
+        $groups = $product->relationLoaded('optionGroups') ? $product->optionGroups : $product->optionGroups()->with('options')->get();
+
+        return $groups->each(fn (ProductOptionGroup $g) => $g->setRelation('options', $g->options->where('active', true)->values()));
     }
 
     private static function byLabel(Collection $groups, string $label): ?ProductOption
