@@ -334,6 +334,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/customers/duplicates', [CustomerController::class, 'duplicates']);
             Route::post('/customers/merge', [CustomerController::class, 'merge']);
             Route::get('/customers/{customer}/profile', [CustomerController::class, 'profile']);
+            // Recibo de várias vendas do cliente juntas (PDF e WhatsApp)
+            Route::get('/customers/{customer}/receipt', [CustomerController::class, 'receipt']);
+            Route::post('/customers/{customer}/receipt/whatsapp', [CustomerController::class, 'sendReceiptWhatsApp'])->middleware('throttle:20,1');
             Route::post('/customers/{customer}/instagram-invite', [CustomerController::class, 'instagramInvite']);
             Route::get('/customers/{customer}/telegram', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'customerShow']);
             Route::post('/customers/{customer}/telegram-invite', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'customerInvite'])->middleware('throttle:20,1');

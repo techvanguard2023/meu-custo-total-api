@@ -8,19 +8,21 @@ use App\Models\QuotePayment;
 use App\Support\MoneyInWords;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Recibo de pagamento em PDF (tela da venda → "Recibo"): do total já recebido da venda ou de um pagamento só
- * (cada linha de QuotePayment). Usa só preços de venda — nunca custos — e não substitui a nota fiscal.
- * Também manda o recibo pelo WhatsApp conectado da loja (sem conexão, a tela abre o wa.me com o resumo).
+ * Recibo de pagamento em PDF: do total já recebido de uma venda, de um pagamento só (cada linha de QuotePayment)
+ * ou de várias vendas do mesmo cliente juntas (perfil do cliente). Usa só preços de venda — nunca custos — e não
+ * substitui a nota fiscal. Também manda o recibo pelo WhatsApp conectado da loja (sem conexão, a tela abre o wa.me
+ * com o resumo).
+ *
+ * Os métodos públicos aceitam uma venda (Quote) ou uma coleção de vendas; `payment` só vale com uma venda.
  */
 class PaymentReceipts
 {
-    public function __construct(private WahaClient $waha) {}
-
     public const METHOD_LABELS = [
         Quote::PAYMENT_CASH => 'Dinheiro',
         Quote::PAYMENT_PIX => 'Pix',
@@ -28,16 +30,27 @@ class PaymentReceipts
         Quote::PAYMENT_DEBIT => 'Cartão de débito',
     ];
 
+    /** Vendas num recibo junto */
+    public const MAX_QUOTES = 30;
+
     private const ONLINE_SOURCES = ['mercadopago' => 'Mercado Pago', 'pagbank' => 'PagBank'];
 
-    /** Itens listados no "referente a" (o resto vira "e mais N itens") */
+    /** Itens listados por venda (o resto vira "e mais N itens") */
     private const MAX_LINES = 8;
+
+    /** No recibo de várias vendas, menos itens por venda para caber */
+    private const MAX_LINES_COMBINED = 4;
+
+    public function __construct(private WahaClient $waha) {}
 
     /** Motivo de não dar para emitir o recibo (null = pode). */
     public function refusal(Quote $quote, ?QuotePayment $payment = null): ?string
     {
         if ($quote->status === Quote::STATUS_CANCELLED || $quote->cancelled_at !== null) {
             return 'Esta venda foi cancelada.';
+        }
+        if ($quote->status !== Quote::STATUS_APPROVED) {
+            return 'Recibo só de venda aprovada.';
         }
         if ($quote->is_courtesy) {
             return 'Venda de cortesia não tem pagamento para dar recibo.';
@@ -53,15 +66,31 @@ class PaymentReceipts
         return (float) $quote->amount_paid > 0 ? null : 'Esta venda ainda não tem pagamento recebido.';
     }
 
-    public function render(Quote $quote, ?QuotePayment $payment = null)
+    /** Recibo de várias vendas: o motivo da primeira que não pode entrar ("Venda #12: ..."), ou null. */
+    public function refusalForMany(Collection $quotes): ?string
     {
-        // Subconjunto da fonte: só os caracteres usados (o arquivo cai de ~900 KB para poucas dezenas)
-        return Pdf::loadView('pdf.receipt', $this->data($quote, $payment))->setPaper('a4')->setOption('isFontSubsettingEnabled', true);
+        foreach ($quotes as $quote) {
+            if ($reason = $this->refusal($quote)) {
+                return "Venda #{$quote->id}: ".lcfirst(rtrim($reason, '.')).'.';
+            }
+        }
+
+        return null;
     }
 
-    public function filename(Quote $quote, ?QuotePayment $payment = null): string
+    public function render(Quote|Collection $quotes, ?QuotePayment $payment = null)
     {
-        return 'recibo-'.$this->number($quote, $payment).'.pdf';
+        // Subconjunto da fonte: só os caracteres usados (o arquivo cai de ~900 KB para poucas dezenas)
+        return Pdf::loadView('pdf.receipt', $this->data($quotes, $payment))->setPaper('a4')->setOption('isFontSubsettingEnabled', true);
+    }
+
+    public function filename(Quote|Collection $quotes, ?QuotePayment $payment = null): string
+    {
+        $quotes = $this->normalize($quotes);
+
+        return $quotes->count() > 1
+            ? 'recibo-vendas-'.$quotes->pluck('id')->implode('-').'.pdf'
+            : 'recibo-'.$this->number($quotes, $payment).'.pdf';
     }
 
     /**
@@ -70,11 +99,13 @@ class PaymentReceipts
      *
      * @return array{sent: bool, reason: string|null}  reason: no_phone | not_connected | not_on_whatsapp | failed
      */
-    public function sendWhatsApp(Quote $quote, ?QuotePayment $payment = null): array
+    public function sendWhatsApp(Quote|Collection $quotes, ?QuotePayment $payment = null): array
     {
-        $quote->loadMissing(['customer', 'company']);
-        $company = $quote->company;
-        $digits = preg_replace('/\D/', '', (string) $quote->customer?->phone);
+        $quotes = $this->normalize($quotes);
+        $first = $quotes->first();
+        $first->loadMissing(['customer', 'company']);
+        $company = $first->company;
+        $digits = preg_replace('/\D/', '', (string) $first->customer?->phone);
 
         if ($digits === '') {
             return ['sent' => false, 'reason' => 'no_phone'];
@@ -93,97 +124,117 @@ class PaymentReceipts
             }
 
             // Nome aleatório: o link do PDF não dá para adivinhar trocando o número da venda
-            $path = "receipts/pdf/{$quote->id}-".Str::random(24).'.pdf';
-            Storage::disk('public')->put($path, $this->render($quote, $payment)->output());
+            $path = "receipts/pdf/{$first->id}-".Str::random(24).'.pdf';
+            Storage::disk('public')->put($path, $this->render($quotes, $payment)->output());
 
-            $data = $this->data($quote, $payment);
+            $data = $this->data($quotes, $payment);
+            $what = $data['multiple'] ? "o recibo das vendas *{$data['orders_label']}*" : "o recibo *nº {$data['number']}*";
+            $ref = $data['multiple'] ? '' : ", referente ao pedido *#{$first->id}*";
             $this->waha->sendFile(
                 $company->whatsapp_session_name,
                 $chatId,
                 Storage::disk('public')->url($path),
-                $this->filename($quote, $payment),
-                "Olá, {$this->firstName($quote)}! Segue o recibo *nº {$data['number']}* da {$company->name}: *{$this->brl($data['amount'])}* recebidos, referente ao pedido *#{$quote->id}*. Obrigado!"
+                $this->filename($quotes, $payment),
+                "Olá, {$this->firstName($first)}! Segue {$what} da {$company->name}: *{$this->brl($data['amount'])}* recebidos{$ref}. Obrigado!"
             );
 
             return ['sent' => true, 'reason' => null];
         } catch (\Throwable $e) {
-            Log::warning("Recibo não enviado pelo WhatsApp (venda {$quote->id}): ".$e->getMessage());
+            Log::warning("Recibo não enviado pelo WhatsApp (vendas {$quotes->pluck('id')->implode(', ')}): ".$e->getMessage());
 
             return ['sent' => false, 'reason' => 'failed'];
         }
     }
 
     /** Resumo do recibo para o WhatsApp do lojista (wa.me), quando o envio automático não dá. */
-    public function summaryText(Quote $quote, ?QuotePayment $payment = null): string
+    public function summaryText(Quote|Collection $quotes, ?QuotePayment $payment = null): string
     {
-        $data = $this->data($quote, $payment);
-        $lines = [
-            "Olá, {$this->firstName($quote)}! Segue o recibo *nº {$data['number']}* da {$quote->company->name}:",
-            '',
-            "Recebemos *{$this->brl($data['amount'])}* referente ao pedido *#{$quote->id}*.",
-        ];
-        foreach ($data['rows'] as $row) {
-            $lines[] = "• {$row['date']} — {$row['method']}: ".($row['amount'] < 0 ? '- ' : '').$this->brl(abs($row['amount']));
+        $data = $this->data($quotes, $payment);
+        $first = $this->normalize($quotes)->first();
+
+        if ($data['multiple']) {
+            $lines = [
+                "Olá, {$this->firstName($first)}! Segue o recibo das vendas *{$data['orders_label']}* da {$first->company->name}:",
+                '',
+                "Recebemos *{$this->brl($data['amount'])}* no total:",
+            ];
+            foreach ($data['orders'] as $order) {
+                $lines[] = "• Pedido #{$order['id']}: {$this->brl($order['paid_total'])}"
+                    .($order['remaining'] > 0 ? " (falta {$this->brl($order['remaining'])})" : '');
+            }
+        } else {
+            $lines = [
+                "Olá, {$this->firstName($first)}! Segue o recibo *nº {$data['number']}* da {$first->company->name}:",
+                '',
+                "Recebemos *{$this->brl($data['amount'])}* referente ao pedido *#{$first->id}*.",
+            ];
+            foreach ($data['rows'] as $row) {
+                $lines[] = "• {$row['date']} — {$row['method']}: ".($row['amount'] < 0 ? '- ' : '').$this->brl(abs($row['amount']));
+            }
         }
         $lines[] = '';
-        $lines[] = $data['remaining'] > 0 ? "Saldo a pagar: {$this->brl($data['remaining'])}" : 'Pedido quitado.';
+        $lines[] = $data['remaining'] > 0 ? "Saldo a pagar: {$this->brl($data['remaining'])}" : ($data['multiple'] ? 'Pedidos quitados.' : 'Pedido quitado.');
         $lines[] = '';
         $lines[] = 'Obrigado pela preferência!';
 
         return implode("\n", $lines);
     }
 
-    private function firstName(Quote $quote): string
-    {
-        return explode(' ', trim((string) $quote->customer?->name))[0] ?: 'cliente';
-    }
-
-    private function brl(float $value): string
-    {
-        return 'R$ '.number_format($value, 2, ',', '.');
-    }
-
     /** Tudo o que o layout precisa, já formatado. */
-    public function data(Quote $quote, ?QuotePayment $payment = null): array
+    public function data(Quote|Collection $quotes, ?QuotePayment $payment = null): array
     {
-        $quote->loadMissing(['company', 'customer', 'items', 'payments']);
-        $company = $quote->company;
+        $quotes = $this->normalize($quotes);
+        $quotes->each->loadMissing(['company', 'customer', 'items', 'payments']);
+        $first = $quotes->first();
+        $company = $first->company;
         $tz = $company->timezone ?: 'America/Sao_Paulo';
+        $multiple = $quotes->count() > 1;
+        $maxLines = $multiple ? self::MAX_LINES_COMBINED : self::MAX_LINES;
 
-        $finalPrice = (float) $quote->final_price;
-        $paidTotal = (float) $quote->amount_paid;
+        $orders = $quotes->map(function (Quote $q) use ($tz, $maxLines) {
+            $lines = $q->soldLines();
+            $final = (float) $q->final_price;
+            $paid = (float) $q->amount_paid;
+
+            return [
+                'id' => $q->id,
+                'date' => ($q->approved_at ?? $q->created_at)?->timezone($tz)->format('d/m/Y'),
+                'lines' => array_slice($lines, 0, $maxLines),
+                'more_lines' => max(0, count($lines) - $maxLines),
+                'final_price' => $final,
+                'paid_total' => $paid,
+                'remaining' => max(0, round($final - $paid, 2)),
+            ];
+        })->all();
 
         if ($payment) {
             $amount = (float) $payment->amount;
             $rows = [$this->row($payment, $tz)];
             $date = $payment->paid_at ?? $payment->created_at;
         } else {
-            $amount = $paidTotal;
-            $rows = $quote->payments->map(fn (QuotePayment $p) => $this->row($p, $tz))->all();
-            // Venda paga antes do registro de pagamentos existir: uma linha só com o total
-            if (! $rows) {
-                $rows = [[
-                    'date' => ($quote->paid_at ?? $quote->updated_at)?->timezone($tz)->format('d/m/Y'),
-                    'method' => self::METHOD_LABELS[$quote->payment_method] ?? 'Pagamento',
-                    'note' => null,
-                    'amount' => $paidTotal,
-                ]];
-            }
-            $date = $quote->payments->last()?->paid_at ?? $quote->paid_at ?? $quote->updated_at;
+            $amount = round((float) $quotes->sum(fn (Quote $q) => (float) $q->amount_paid), 2);
+            $rows = $quotes->flatMap(fn (Quote $q) => $this->rowsOf($q, $tz))->all();
+            $date = $quotes->map(fn (Quote $q) => $q->payments->last()?->paid_at ?? $q->paid_at ?? $q->updated_at)->filter()->max();
         }
 
-        $lines = $quote->soldLines();
-        $customer = $quote->customer;
+        $finalPrice = round(array_sum(array_column($orders, 'final_price')), 2);
+        $paidTotal = round(array_sum(array_column($orders, 'paid_total')), 2);
+        $customer = $first->customer;
+        $ids = $quotes->pluck('id')->all();
 
         return [
-            'number' => $this->number($quote, $payment),
+            'number' => $this->number($quotes, $payment),
             'single' => $payment !== null,
+            'multiple' => $multiple,
+            'orders' => $orders,
+            'orders_label' => $this->joinIds($ids),
             'amount' => $amount,
             'amount_words' => MoneyInWords::brl($amount),
             'rows' => $rows,
-            'quote_id' => $quote->id,
-            'lines' => array_slice($lines, 0, self::MAX_LINES),
-            'more_lines' => max(0, count($lines) - self::MAX_LINES),
+            'quote_id' => $first->id,
+            // Uma venda: itens e totais dela no corpo (atalhos para o layout)
+            'lines' => $orders[0]['lines'],
+            'more_lines' => $orders[0]['more_lines'],
             'final_price' => $finalPrice,
             'paid_total' => $paidTotal,
             'remaining' => max(0, round($finalPrice - $paidTotal, 2)),
@@ -220,15 +271,54 @@ class PaymentReceipts
         };
     }
 
-    /** Recibo da venda: o número dela · de um pagamento: venda-ordem do pagamento (1, 2, 3... só os recebidos). */
-    private function number(Quote $quote, ?QuotePayment $payment): string
+    /** Vendas em ordem crescente, sem repetir */
+    private function normalize(Quote|Collection $quotes): Collection
     {
+        return $quotes instanceof Quote ? collect([$quotes]) : $quotes->unique('id')->sortBy('id')->values();
+    }
+
+    /**
+     * Uma venda: o número dela · um pagamento: venda-ordem do pagamento (1, 2, 3... só os recebidos) ·
+     * várias vendas: os números juntos com "+".
+     */
+    private function number(Collection $quotes, ?QuotePayment $payment): string
+    {
+        if ($quotes->count() > 1) {
+            return $quotes->pluck('id')->implode('+');
+        }
+        $quote = $quotes->first();
         if (! $payment) {
             return (string) $quote->id;
         }
         $position = QuotePayment::where('quote_id', $quote->id)->where('amount', '>', 0)->where('id', '<=', $payment->id)->count();
 
         return "{$quote->id}-".max(1, $position);
+    }
+
+    /** "#12", "#12 e #15", "#12, #15 e #20" */
+    private function joinIds(array $ids): string
+    {
+        $tags = array_map(fn ($id) => "#{$id}", $ids);
+        $last = array_pop($tags);
+
+        return $tags ? implode(', ', $tags)." e {$last}" : $last;
+    }
+
+    /** Linhas de pagamento de uma venda (venda paga antes do registro existir: uma linha só com o total) */
+    private function rowsOf(Quote $quote, string $tz): array
+    {
+        $rows = $quote->payments->map(fn (QuotePayment $p) => $this->row($p, $tz))->all();
+        if ($rows) {
+            return $rows;
+        }
+
+        return [[
+            'order' => $quote->id,
+            'date' => ($quote->paid_at ?? $quote->updated_at)?->timezone($tz)->format('d/m/Y'),
+            'method' => self::METHOD_LABELS[$quote->payment_method] ?? 'Pagamento',
+            'note' => null,
+            'amount' => (float) $quote->amount_paid,
+        ]];
     }
 
     private function row(QuotePayment $p, string $tz): array
@@ -239,11 +329,22 @@ class PaymentReceipts
         }
 
         return [
+            'order' => $p->quote_id,
             'date' => ($p->paid_at ?? $p->created_at)?->timezone($tz)->format('d/m/Y'),
             'method' => $method,
             'note' => (float) $p->amount < 0 ? ($p->note ?: 'Correção') : null,
             'amount' => (float) $p->amount,
         ];
+    }
+
+    private function firstName(Quote $quote): string
+    {
+        return explode(' ', trim((string) $quote->customer?->name))[0] ?: 'cliente';
+    }
+
+    private function brl(float $value): string
+    {
+        return 'R$ '.number_format($value, 2, ',', '.');
     }
 
     /** "Rio de Janeiro, 5 de dezembro de 2026" (sem cidade cadastrada, só a data) */

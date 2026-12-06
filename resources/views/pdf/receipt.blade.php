@@ -25,6 +25,9 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
     .statement { font-size: 12.5px; line-height: 1.7; }
     .section { font-size: 9.5px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.6px; color: #64748b; margin: 18px 0 6px; }
     .items td { padding: 3px 0; border-bottom: 1px dotted #cbd5e1; }
+    .order { margin-bottom: 10px; }
+    .order-head td { border-bottom: 1px solid #cbd5e1; padding-top: 4px; }
+    .indent { padding-left: 12px !important; }
     .grid th { font-size: 9px; text-transform: uppercase; color: #64748b; text-align: left; padding: 5px 6px; background: #f1f5f9; }
     .grid td { padding: 6px; border-bottom: 1px solid #e2e8f0; }
     .right, .grid th.right { text-align: right; }
@@ -61,7 +64,7 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
             </td>
             <td class="amount-cell">
                 <div class="title">RECIBO</div>
-                <div class="number">Nº {{ $number }}</div>
+                <div class="number">{{ $multiple ? 'Vendas '.$orders_label : 'Nº '.$number }}</div>
                 <div class="amount-box">{{ $brl($amount) }}</div>
             </td>
         </tr>
@@ -72,32 +75,60 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
     <p class="statement">
         Recebemos de <strong>{{ $payer['name'] }}</strong>@if($payer['tax_id']), {{ $payer['tax_id'] }}@endif,
         a importância de <strong>{{ $brl($amount) }}</strong> ({{ $amount_words }}),
-        referente {{ $single && $remaining > 0 ? 'a pagamento parcial' : ($single ? 'a pagamento' : 'ao pagamento') }}
-        do <strong>pedido nº {{ $quote_id }}</strong>, com os itens abaixo.
+        @if($multiple)
+            referente ao pagamento dos <strong>pedidos {{ $orders_label }}</strong>, com os itens abaixo.
+        @else
+            referente {{ $single && $remaining > 0 ? 'a pagamento parcial' : ($single ? 'a pagamento' : 'ao pagamento') }}
+            do <strong>pedido nº {{ $quote_id }}</strong>, com os itens abaixo.
+        @endif
     </p>
 
-    <div class="section">Itens do pedido</div>
-    <table class="items">
-        @foreach($lines as $line)
-            <tr>
-                <td>{{ $line['quantity'] }}× {{ $line['description'] }}</td>
-                <td class="right">{{ $brl($line['amount']) }}</td>
-            </tr>
+    @if($multiple)
+        <div class="section">Pedidos</div>
+        @foreach($orders as $order)
+            <table class="items order">
+                <tr class="order-head">
+                    <td><strong>Pedido nº {{ $order['id'] }}</strong> <span class="muted">· {{ $order['date'] }}</span></td>
+                    <td class="right">
+                        <span class="muted">pago</span> {{ $brl($order['paid_total']) }} <span class="muted">de {{ $brl($order['final_price']) }}</span>
+                    </td>
+                </tr>
+                @foreach($order['lines'] as $line)
+                    <tr>
+                        <td class="indent">{{ $line['quantity'] }}× {{ $line['description'] }}</td>
+                        <td class="right">{{ $brl($line['amount']) }}</td>
+                    </tr>
+                @endforeach
+                @if($order['more_lines'] > 0)
+                    <tr><td colspan="2" class="muted indent">e mais {{ $order['more_lines'] }} {{ $order['more_lines'] === 1 ? 'item' : 'itens' }}</td></tr>
+                @endif
+            </table>
         @endforeach
-        @if($more_lines > 0)
-            <tr><td colspan="2" class="muted">e mais {{ $more_lines }} {{ $more_lines === 1 ? 'item' : 'itens' }}</td></tr>
-        @endif
-    </table>
+    @else
+        <div class="section">Itens do pedido</div>
+        <table class="items">
+            @foreach($lines as $line)
+                <tr>
+                    <td>{{ $line['quantity'] }}× {{ $line['description'] }}</td>
+                    <td class="right">{{ $brl($line['amount']) }}</td>
+                </tr>
+            @endforeach
+            @if($more_lines > 0)
+                <tr><td colspan="2" class="muted">e mais {{ $more_lines }} {{ $more_lines === 1 ? 'item' : 'itens' }}</td></tr>
+            @endif
+        </table>
+    @endif
 
     <div class="section">{{ $single ? 'Pagamento' : 'Pagamentos recebidos' }}</div>
     <table class="grid">
         <thead>
-            <tr><th>Data</th><th>Forma de pagamento</th><th class="right">Valor</th></tr>
+            <tr><th>Data</th>@if($multiple)<th>Pedido</th>@endif<th>Forma de pagamento</th><th class="right">Valor</th></tr>
         </thead>
         <tbody>
             @foreach($rows as $row)
                 <tr>
                     <td>{{ $row['date'] }}</td>
+                    @if($multiple)<td>#{{ $row['order'] }}</td>@endif
                     <td>{{ $row['method'] }}@if($row['note']) <span class="muted">· {{ $row['note'] }}</span>@endif</td>
                     <td class="right {{ $row['amount'] < 0 ? 'negative' : '' }}">{{ $row['amount'] < 0 ? '− ' : '' }}{{ $brl(abs($row['amount'])) }}</td>
                 </tr>
@@ -106,7 +137,7 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
     </table>
 
     <table class="summary">
-        <tr><td class="muted">Valor do pedido</td><td class="right">{{ $brl($final_price) }}</td></tr>
+        <tr><td class="muted">{{ $multiple ? 'Valor dos pedidos' : 'Valor do pedido' }}</td><td class="right">{{ $brl($final_price) }}</td></tr>
         <tr><td class="muted">Total pago até agora</td><td class="right">{{ $brl($paid_total) }}</td></tr>
         <tr class="strong">
             <td>{{ $remaining > 0 ? 'Saldo a pagar' : 'Situação' }}</td>
@@ -114,7 +145,7 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
                 @if($remaining > 0)
                     {{ $brl($remaining) }}
                 @else
-                    <span class="badge badge-ok">Pedido quitado</span>
+                    <span class="badge badge-ok">{{ $multiple ? 'Pedidos quitados' : 'Pedido quitado' }}</span>
                 @endif
             </td>
         </tr>

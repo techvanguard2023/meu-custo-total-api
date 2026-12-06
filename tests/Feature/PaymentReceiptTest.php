@@ -186,6 +186,60 @@ class PaymentReceiptTest extends TestCase
             ->assertJsonPath('reason', 'no_phone')->assertJsonPath('phone', null);
     }
 
+    public function test_customer_receipt_joins_several_sales(): void
+    {
+        $a = $this->sale(90);
+        $b = $this->sale(30);
+        $b->update(['customer_id' => $a->customer_id]);
+        $receipts = app(PaymentReceipts::class);
+
+        $data = $receipts->data(collect([$b->fresh(), $a->fresh()]));
+        $this->assertTrue($data['multiple']);
+        $this->assertSame("{$a->id}+{$b->id}", $data['number']);
+        $this->assertSame("#{$a->id} e #{$b->id}", $data['orders_label']);
+        $this->assertSame(120.0, $data['amount']);
+        $this->assertSame('cento e vinte reais', $data['amount_words']);
+        $this->assertSame(60.0, $data['remaining']);
+        $this->assertSame([$a->id, $b->id], array_column($data['orders'], 'id'));
+
+        $html = view('pdf.receipt', $data)->render();
+        $this->assertStringContainsString("pedidos #{$a->id} e #{$b->id}", $html);
+        $this->assertStringContainsString('Valor dos pedidos', $html);
+        $this->assertStringNotContainsString('31,40', $html);
+
+        $customer = $a->customer;
+        $this->as($this->owner)->get("/api/v1/customers/{$customer->id}/receipt?quotes[]={$a->id}&quotes[]={$b->id}")
+            ->assertOk()->assertHeader('content-type', 'application/pdf')
+            ->assertHeader('content-disposition', "inline; filename=recibo-vendas-{$a->id}-{$b->id}.pdf");
+
+        $res = $this->as($this->owner)->postJson("/api/v1/customers/{$customer->id}/receipt/whatsapp", ['quotes' => [$a->id, $b->id]])
+            ->assertOk()->assertJsonPath('sent', false)->assertJsonPath('reason', 'not_connected')->assertJsonPath('phone', '5521988887777');
+        $text = $res->json('text');
+        $this->assertStringContainsString("recibo das vendas *#{$a->id} e #{$b->id}*", $text);
+        $this->assertStringContainsString('Recebemos *R$ 120,00* no total', $text);
+        $this->assertStringContainsString("• Pedido #{$b->id}: R$ 30,00 (falta R$ 60,00)", $text);
+        $this->assertStringContainsString('Saldo a pagar: R$ 60,00', $text);
+    }
+
+    public function test_customer_receipt_refusals(): void
+    {
+        $a = $this->sale(90);
+        $customer = $a->customer;
+        $unpaid = $this->sale();
+        $unpaid->update(['customer_id' => $customer->id]);
+        $otherCustomer = $this->sale(50);
+
+        $this->as($this->owner)->postJson("/api/v1/customers/{$customer->id}/receipt/whatsapp", ['quotes' => [$a->id, $unpaid->id]])
+            ->assertStatus(422)->assertJsonPath('message', "Venda #{$unpaid->id}: esta venda ainda não tem pagamento recebido.");
+        $this->as($this->owner)->postJson("/api/v1/customers/{$customer->id}/receipt/whatsapp", ['quotes' => [$a->id, $otherCustomer->id]])
+            ->assertStatus(422)->assertJsonPath('message', 'Alguma venda selecionada não é deste cliente.');
+        $this->as($this->owner)->postJson("/api/v1/customers/{$customer->id}/receipt/whatsapp", ['quotes' => []])
+            ->assertStatus(422)->assertJsonValidationErrors('quotes');
+
+        $production = User::factory()->create(['company_id' => $this->company->id, 'role' => User::ROLE_PRODUCTION]);
+        $this->as($production)->getJson("/api/v1/customers/{$customer->id}/receipt?quotes[]={$a->id}")->assertForbidden();
+    }
+
     public function test_receipt_settings(): void
     {
         $this->as($this->owner)->putJson('/api/v1/settings/receipt', [

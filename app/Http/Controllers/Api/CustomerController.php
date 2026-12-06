@@ -11,6 +11,7 @@ use App\Models\QuoteRequest;
 use App\Models\WhatsappHandoff;
 use App\Services\CustomerMerger;
 use App\Services\Cashback;
+use App\Services\PaymentReceipts;
 use App\Services\WhatsAppMessenger;
 use Illuminate\Http\Request;
 use App\Services\StoreActivity;
@@ -370,6 +371,55 @@ class CustomerController extends Controller
             // Não recebe cupons automáticos (reativação) pelo WhatsApp
             'promo_opt_out' => ['sometimes', 'boolean'],
         ], ['tax_id.regex' => 'CPF precisa de 11 dígitos e CNPJ de 14.']);
+    }
+
+    /** GET /customers/{customer}/receipt?quotes[]=1&quotes[]=2 — recibo em PDF de várias vendas do cliente juntas. */
+    public function receipt(Request $request, Customer $customer, PaymentReceipts $receipts)
+    {
+        $quotes = $this->receiptQuotes($request, $customer, $receipts);
+
+        return $receipts->render($quotes)->stream($receipts->filename($quotes));
+    }
+
+    /**
+     * POST /customers/{customer}/receipt/whatsapp {quotes: [...]} — manda o recibo das vendas juntas pelo WhatsApp da
+     * loja. Sem como enviar, devolve o motivo, o telefone e o resumo para a tela abrir o wa.me.
+     */
+    public function sendReceiptWhatsApp(Request $request, Customer $customer, PaymentReceipts $receipts)
+    {
+        $quotes = $this->receiptQuotes($request, $customer, $receipts);
+        $result = $receipts->sendWhatsApp($quotes);
+        $digits = preg_replace('/\D/', '', (string) $customer->phone);
+
+        return response()->json($result + [
+            'phone' => $digits === '' ? null : (strlen($digits) <= 11 ? '55'.$digits : $digits),
+            'text' => $receipts->summaryText($quotes),
+        ]);
+    }
+
+    /** Vendas escolhidas para o recibo: todas deste cliente e com pagamento recebido. */
+    private function receiptQuotes(Request $request, Customer $customer, PaymentReceipts $receipts): \Illuminate\Support\Collection
+    {
+        $this->authorizeCompany($request, $customer);
+
+        $data = $request->validate([
+            'quotes' => ['required', 'array', 'min:1', 'max:'.PaymentReceipts::MAX_QUOTES],
+            'quotes.*' => ['integer', 'distinct'],
+        ], [
+            'quotes.required' => 'Selecione as vendas do recibo.',
+            'quotes.max' => 'Junte no máximo '.PaymentReceipts::MAX_QUOTES.' vendas num recibo.',
+        ]);
+
+        $quotes = Quote::where('company_id', $customer->company_id)
+            ->where('customer_id', $customer->id)
+            ->whereIn('id', $data['quotes'])
+            ->get();
+        abort_if($quotes->count() !== count($data['quotes']), 422, 'Alguma venda selecionada não é deste cliente.');
+        if ($reason = $receipts->refusalForMany($quotes)) {
+            abort(422, $reason);
+        }
+
+        return $quotes;
     }
 
     private function authorizeCompany(Request $request, Customer $customer): void
