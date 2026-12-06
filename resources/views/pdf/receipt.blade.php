@@ -39,6 +39,9 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
     .badge-ok { background: #dcfce7; color: #166534; }
     .place { margin-top: 26px; font-size: 12px; }
     .signature { width: 60%; margin: 52px auto 0; text-align: center; border-top: 1px solid #1e293b; padding-top: 6px; }
+    .signature-img { margin-top: 22px; text-align: center; }
+    .signature-img img { max-height: 64px; max-width: 55%; }
+    .signature.signed { margin-top: 2px; }
     .footer { position: fixed; bottom: -8px; left: 0; right: 0; font-size: 9px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 6px; }
 </style>
 </head>
@@ -153,7 +156,10 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
 
     <p class="place">Para clareza, firmamos o presente recibo.<br>{{ $place_date }}.</p>
 
-    <div class="signature">
+    @if(! empty($issuer['signature']))
+        <div class="signature-img"><img src="{{ $issuer['signature'] }}" alt=""></div>
+    @endif
+    <div class="signature{{ ! empty($issuer['signature']) ? ' signed' : '' }}">
         <strong>{{ $issuer['name'] }}</strong>
         @if($issuer['tax_id'])<br><span class="muted">{{ $issuer['tax_id'] }}</span>@endif
     </div>

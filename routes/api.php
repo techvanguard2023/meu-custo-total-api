@@ -518,6 +518,8 @@ Route::prefix('v1')->group(function () {
             Route::put('/settings/name', [SettingsController::class, 'updateName']);
             Route::get('/settings/receipt', [SettingsController::class, 'receipt']);
             Route::put('/settings/receipt', [SettingsController::class, 'updateReceipt']);
+            Route::post('/settings/receipt/signature', [SettingsController::class, 'uploadReceiptSignature'])->middleware('throttle:20,1');
+            Route::delete('/settings/receipt/signature', [SettingsController::class, 'deleteReceiptSignature']);
             Route::put('/settings/cashback', [SettingsController::class, 'updateCashback']);
             Route::get('/settings/cashback/retroactive', [SettingsController::class, 'cashbackRetroactivePreview']);
             Route::post('/settings/cashback/retroactive', [SettingsController::class, 'cashbackRetroactiveApply']);

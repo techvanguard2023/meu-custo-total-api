@@ -249,6 +249,7 @@ class PaymentReceipts
                 'phone' => $company->phone ?: $company->catalog_whatsapp,
                 'email' => $company->catalog_email ?: $company->email,
                 'logo' => $this->logo($company),
+                'signature' => self::signature($company),
             ],
             'place_date' => $this->placeDate($company, $date, $tz),
             'issued_at' => now($tz)->format('d/m/Y H:i'),
@@ -357,6 +358,20 @@ class PaymentReceipts
     }
 
     /** Logo como data URI (o dompdf não busca arquivos pela rede) */
+    /**
+     * Assinatura do lojista em data URL (PNG), ou null. Com $onlyEnabled, respeita a chave "assinar os recibos"
+     * (o PDF); sem, devolve a guardada mesmo desligada (a prévia em Configurações).
+     */
+    public static function signature(Company $company, bool $onlyEnabled = true): ?string
+    {
+        $path = $company->receipt_signature_path;
+        if (! $path || ($onlyEnabled && ! ($company->receipt_signature_enabled ?? true)) || ! Storage::disk('local')->exists($path)) {
+            return null;
+        }
+
+        return 'data:image/png;base64,'.base64_encode(Storage::disk('local')->get($path));
+    }
+
     private function logo(Company $company): ?string
     {
         $path = $company->logo_path;

@@ -73,7 +73,7 @@ class Company extends Model
 
     protected $fillable = [
         'name', 'slug', 'plan', 'segment', 'email', 'phone', 'currency', 'timezone',
-        'receipt_tax_id', 'receipt_address', 'receipt_city',
+        'receipt_tax_id', 'receipt_address', 'receipt_city', 'receipt_signature_path', 'receipt_signature_enabled',
         'catalog_token', 'catalog_enabled', 'catalog_whatsapp', 'catalog_disclaimer', 'logo_path',
         'catalog_instagram_url', 'catalog_facebook_url', 'catalog_youtube_url',
         'catalog_tiktok_url', 'catalog_linkedin_url',
@@ -86,6 +86,7 @@ class Company extends Model
     ];
 
     protected $casts = [
+        'receipt_signature_enabled' => 'boolean',
         'art_brief_questions' => 'array',
         // Chave do bot do Telegram da loja (Integrações → Telegram): guardada criptografada
         'telegram_bot_token' => 'encrypted',

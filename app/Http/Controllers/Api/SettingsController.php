@@ -397,15 +397,26 @@ class SettingsController extends Controller
             }],
             'receipt_address' => ['nullable', 'string', 'max:255'],
             'receipt_city' => ['nullable', 'string', 'max:120'],
+            // Liga/desliga a assinatura nos recibos (sem apagar a imagem guardada)
+            'receipt_signature_enabled' => ['sometimes', 'boolean'],
         ]);
 
+        // Só muda o que veio: a chave da assinatura salva sozinha, sem mexer no CPF/CNPJ e no endereço
         $clean = fn ($v) => ($v = trim((string) $v)) === '' ? null : $v;
         $company = $request->user()->company;
-        $company->update([
-            'receipt_tax_id' => ($digits = preg_replace('/\D/', '', (string) ($data['receipt_tax_id'] ?? ''))) === '' ? null : $digits,
-            'receipt_address' => $clean($data['receipt_address'] ?? null),
-            'receipt_city' => $clean($data['receipt_city'] ?? null),
-        ]);
+        $changes = [];
+        if (array_key_exists('receipt_tax_id', $data)) {
+            $changes['receipt_tax_id'] = ($digits = preg_replace('/\D/', '', (string) $data['receipt_tax_id'])) === '' ? null : $digits;
+        }
+        foreach (['receipt_address', 'receipt_city'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $changes[$field] = $clean($data[$field]);
+            }
+        }
+        if (array_key_exists('receipt_signature_enabled', $data)) {
+            $changes['receipt_signature_enabled'] = (bool) $data['receipt_signature_enabled'];
+        }
+        $company->update($changes);
 
         return response()->json($this->receiptPayload($company->fresh()));
     }
@@ -418,7 +429,60 @@ class SettingsController extends Controller
             'receipt_city' => $company->receipt_city,
             // Sem endereço próprio, o recibo usa o do catálogo
             'catalog_address' => $company->catalog_address,
+            // Assinatura guardada (PNG em data URL, para a prévia) e se ela sai nos recibos
+            'receipt_signature' => \App\Services\PaymentReceipts::signature($company, false),
+            'receipt_signature_enabled' => (bool) ($company->receipt_signature_enabled ?? true),
         ];
+    }
+
+    /**
+     * POST /settings/receipt/signature — assinatura do recibo: desenhada na tela (`drawing`, PNG em data URL) ou
+     * imagem enviada (`image`, foto ou scan). Fica só o traço, num PNG guardado fora da pasta pública.
+     */
+    public function uploadReceiptSignature(Request $request)
+    {
+        $request->validate([
+            'image' => ['required_without:drawing', 'nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
+            'drawing' => ['required_without:image', 'nullable', 'string', 'max:3000000', 'starts_with:data:image/png;base64,'],
+        ], [
+            'image.required_without' => 'Desenhe a assinatura ou envie uma imagem.',
+            'image.mimes' => 'Envie a assinatura em PNG ou JPG.',
+            'image.max' => 'A imagem pode ter até 5 MB.',
+            'drawing.starts_with' => 'Desenho inválido. Tente assinar de novo.',
+        ]);
+
+        $bytes = $request->hasFile('image')
+            ? (string) file_get_contents($request->file('image')->getRealPath())
+            : (string) base64_decode(substr((string) $request->input('drawing'), strlen('data:image/png;base64,')), true);
+
+        try {
+            $png = \App\Services\SignatureImage::normalize($bytes);
+        } catch (\InvalidArgumentException $e) {
+            abort(422, $e->getMessage());
+        }
+
+        $company = $request->user()->company;
+        $old = $company->receipt_signature_path;
+        $path = 'receipt-signatures/'.$company->id.'-'.\Illuminate\Support\Str::random(16).'.png';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($path, $png);
+        $company->update(['receipt_signature_path' => $path, 'receipt_signature_enabled' => true]);
+        if ($old && $old !== $path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($old);
+        }
+
+        return response()->json($this->receiptPayload($company->fresh()));
+    }
+
+    /** DELETE /settings/receipt/signature — apaga a assinatura: o recibo volta a sair com a linha em branco. */
+    public function deleteReceiptSignature(Request $request)
+    {
+        $company = $request->user()->company;
+        if ($company->receipt_signature_path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($company->receipt_signature_path);
+        }
+        $company->update(['receipt_signature_path' => null]);
+
+        return response()->json($this->receiptPayload($company->fresh()));
     }
 
     /** Nicho da empresa: só muda nomes nas telas e as categorias padrão sugeridas — nada do que já foi cadastrado. */
