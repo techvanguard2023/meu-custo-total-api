@@ -251,6 +251,7 @@ class PaymentReceipts
                 'logo' => $this->logo($company),
                 'signature' => self::signature($company),
             ],
+            'signer' => self::signer($company),
             'place_date' => $this->placeDate($company, $date, $tz),
             'issued_at' => now($tz)->format('d/m/Y H:i'),
         ];
@@ -370,6 +371,29 @@ class PaymentReceipts
         }
 
         return 'data:image/png;base64,'.base64_encode(Storage::disk('local')->get($path));
+    }
+
+    /**
+     * O que sai embaixo da linha de assinatura: a empresa (nome e CPF/CNPJ da loja) ou a pessoa que assina
+     * (nome; cargo e empresa; CPF dela, se informado).
+     *
+     * @return array{name: string, lines: array<int, string>}
+     */
+    public static function signer(Company $company): array
+    {
+        if ($company->receipt_signer_type === 'person' && trim((string) $company->receipt_signer_name) !== '') {
+            $role = trim((string) $company->receipt_signer_role);
+
+            return [
+                'name' => trim((string) $company->receipt_signer_name),
+                'lines' => array_values(array_filter([
+                    $role !== '' ? "{$role} · {$company->name}" : $company->name,
+                    self::formatTaxId($company->receipt_signer_tax_id),
+                ])),
+            ];
+        }
+
+        return ['name' => $company->name, 'lines' => array_values(array_filter([self::formatTaxId($company->receipt_tax_id)]))];
     }
 
     private function logo(Company $company): ?string

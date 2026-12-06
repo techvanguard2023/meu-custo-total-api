@@ -399,6 +399,18 @@ class SettingsController extends Controller
             'receipt_city' => ['nullable', 'string', 'max:120'],
             // Liga/desliga a assinatura nos recibos (sem apagar a imagem guardada)
             'receipt_signature_enabled' => ['sometimes', 'boolean'],
+            // Quem assina: a empresa (nome e CPF/CNPJ da loja) ou uma pessoa (nome, cargo e CPF dela)
+            'receipt_signer_type' => ['sometimes', Rule::in(['company', 'person'])],
+            'receipt_signer_name' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'receipt_signer_role' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'receipt_signer_tax_id' => ['sometimes', 'nullable', 'string', 'max:20', function ($attribute, $value, $fail) {
+                if (strlen(preg_replace('/\D/', '', (string) $value)) !== 11) {
+                    $fail('O CPF de quem assina tem 11 números.');
+                }
+            }],
+        ], [
+            'receipt_signer_name.max' => 'O nome de quem assina pode ter até 120 letras.',
+            'receipt_signer_role.max' => 'O cargo pode ter até 80 letras.',
         ]);
 
         // Só muda o que veio: a chave da assinatura salva sozinha, sem mexer no CPF/CNPJ e no endereço
@@ -416,6 +428,23 @@ class SettingsController extends Controller
         if (array_key_exists('receipt_signature_enabled', $data)) {
             $changes['receipt_signature_enabled'] = (bool) $data['receipt_signature_enabled'];
         }
+        if (array_key_exists('receipt_signer_type', $data)) {
+            $changes['receipt_signer_type'] = $data['receipt_signer_type'];
+        }
+        foreach (['receipt_signer_name', 'receipt_signer_role'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $changes[$field] = $clean($data[$field]);
+            }
+        }
+        if (array_key_exists('receipt_signer_tax_id', $data)) {
+            $changes['receipt_signer_tax_id'] = ($digits = preg_replace('/\D/', '', (string) $data['receipt_signer_tax_id'])) === '' ? null : $digits;
+        }
+        // Assinatura de pessoa precisa do nome dela (é o que sai embaixo da linha)
+        $type = $changes['receipt_signer_type'] ?? $company->receipt_signer_type;
+        $name = array_key_exists('receipt_signer_name', $changes) ? $changes['receipt_signer_name'] : $company->receipt_signer_name;
+        if ($type === 'person' && ! $name) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['receipt_signer_name' => 'Informe o nome de quem assina.']);
+        }
         $company->update($changes);
 
         return response()->json($this->receiptPayload($company->fresh()));
@@ -432,6 +461,10 @@ class SettingsController extends Controller
             // Assinatura guardada (PNG em data URL, para a prévia) e se ela sai nos recibos
             'receipt_signature' => \App\Services\PaymentReceipts::signature($company, false),
             'receipt_signature_enabled' => (bool) ($company->receipt_signature_enabled ?? true),
+            'receipt_signer_type' => $company->receipt_signer_type ?: 'company',
+            'receipt_signer_name' => $company->receipt_signer_name,
+            'receipt_signer_role' => $company->receipt_signer_role,
+            'receipt_signer_tax_id' => $company->receipt_signer_tax_id,
         ];
     }
 

@@ -127,6 +127,42 @@ class ReceiptSignatureTest extends TestCase
         Storage::disk('local')->assertMissing($second);
     }
 
+    public function test_signer_can_be_a_person(): void
+    {
+        $this->company->update(['receipt_tax_id' => '12345678000190']);
+        $render = fn () => view('pdf.receipt', app(PaymentReceipts::class)->data($this->sale()))->render();
+
+        // Padrão: a empresa assina (nome e CNPJ da loja)
+        $html = $render();
+        $this->assertStringContainsString('<strong>Doce Ateliê</strong>', $html);
+        $this->assertStringContainsString('<span class="muted">CNPJ 12.345.678/0001-90</span>', $html);
+
+        $this->as($this->owner)->putJson('/api/v1/settings/receipt', [
+            'receipt_signer_type' => 'person', 'receipt_signer_name' => ' Juliana Souza ', 'receipt_signer_role' => 'Proprietária',
+            'receipt_signer_tax_id' => '123.456.789-01',
+        ])->assertOk()->assertJsonPath('receipt_signer_type', 'person')->assertJsonPath('receipt_signer_name', 'Juliana Souza')
+            ->assertJsonPath('receipt_signer_tax_id', '12345678901')
+            // O resto dos dados do recibo não muda
+            ->assertJsonPath('receipt_tax_id', '12345678000190');
+
+        $html = $render();
+        $this->assertStringContainsString('<strong>Juliana Souza</strong>', $html);
+        $this->assertStringContainsString('Proprietária · Doce Ateliê', $html);
+        $this->assertStringContainsString('<span class="muted">CPF 123.456.789-01</span>', $html);
+        $this->assertStringNotContainsString('<strong>Doce Ateliê</strong>', $html);
+
+        // Pessoa sem nome não vale; CPF incompleto também não
+        $this->as($this->owner)->putJson('/api/v1/settings/receipt', ['receipt_signer_name' => ''])
+            ->assertStatus(422)->assertJsonValidationErrors('receipt_signer_name');
+        $this->as($this->owner)->putJson('/api/v1/settings/receipt', ['receipt_signer_tax_id' => '123'])
+            ->assertStatus(422)->assertJsonValidationErrors('receipt_signer_tax_id');
+
+        // Volta para a empresa (o nome da pessoa fica guardado)
+        $this->as($this->owner)->putJson('/api/v1/settings/receipt', ['receipt_signer_type' => 'company'])->assertOk()
+            ->assertJsonPath('receipt_signer_name', 'Juliana Souza');
+        $this->assertStringContainsString('<strong>Doce Ateliê</strong>', $render());
+    }
+
     public function test_refusals(): void
     {
         // Papel em branco: não tem assinatura

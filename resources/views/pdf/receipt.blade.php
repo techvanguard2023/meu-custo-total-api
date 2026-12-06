@@ -160,8 +160,8 @@ $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
         <div class="signature-img"><img src="{{ $issuer['signature'] }}" alt=""></div>
     @endif
     <div class="signature{{ ! empty($issuer['signature']) ? ' signed' : '' }}">
-        <strong>{{ $issuer['name'] }}</strong>
-        @if($issuer['tax_id'])<br><span class="muted">{{ $issuer['tax_id'] }}</span>@endif
+        <strong>{{ $signer['name'] }}</strong>
+        @foreach($signer['lines'] as $line)<br><span class="muted">{{ $line }}</span>@endforeach
     </div>
 
     <div class="footer">
