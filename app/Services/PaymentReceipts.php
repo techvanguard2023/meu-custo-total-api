@@ -8,14 +8,19 @@ use App\Models\QuotePayment;
 use App\Support\MoneyInWords;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Recibo de pagamento em PDF (tela da venda → "Recibo"): do total já recebido da venda ou de um pagamento só
  * (cada linha de QuotePayment). Usa só preços de venda — nunca custos — e não substitui a nota fiscal.
+ * Também manda o recibo pelo WhatsApp conectado da loja (sem conexão, a tela abre o wa.me com o resumo).
  */
 class PaymentReceipts
 {
+    public function __construct(private WahaClient $waha) {}
+
     public const METHOD_LABELS = [
         Quote::PAYMENT_CASH => 'Dinheiro',
         Quote::PAYMENT_PIX => 'Pix',
@@ -57,6 +62,85 @@ class PaymentReceipts
     public function filename(Quote $quote, ?QuotePayment $payment = null): string
     {
         return 'recibo-'.$this->number($quote, $payment).'.pdf';
+    }
+
+    /**
+     * Botão "Enviar no WhatsApp" do recibo: o PDF vai pelo WhatsApp conectado da loja (plano Pro). Não deu? O motivo
+     * volta e a tela oferece abrir o WhatsApp do lojista com o resumo pronto (summaryText).
+     *
+     * @return array{sent: bool, reason: string|null}  reason: no_phone | not_connected | not_on_whatsapp | failed
+     */
+    public function sendWhatsApp(Quote $quote, ?QuotePayment $payment = null): array
+    {
+        $quote->loadMissing(['customer', 'company']);
+        $company = $quote->company;
+        $digits = preg_replace('/\D/', '', (string) $quote->customer?->phone);
+
+        if ($digits === '') {
+            return ['sent' => false, 'reason' => 'no_phone'];
+        }
+        if (! $company->isPro() || ! $company->whatsapp_session_name || ! $this->waha->isConfigured()) {
+            return ['sent' => false, 'reason' => 'not_connected'];
+        }
+
+        try {
+            if (($this->waha->getSession($company->whatsapp_session_name)['status'] ?? null) !== 'WORKING') {
+                return ['sent' => false, 'reason' => 'not_connected'];
+            }
+            $chatId = $this->waha->chatIdFor($company->whatsapp_session_name, $digits);
+            if ($chatId === null) {
+                return ['sent' => false, 'reason' => 'not_on_whatsapp'];
+            }
+
+            // Nome aleatório: o link do PDF não dá para adivinhar trocando o número da venda
+            $path = "receipts/pdf/{$quote->id}-".Str::random(24).'.pdf';
+            Storage::disk('public')->put($path, $this->render($quote, $payment)->output());
+
+            $data = $this->data($quote, $payment);
+            $this->waha->sendFile(
+                $company->whatsapp_session_name,
+                $chatId,
+                Storage::disk('public')->url($path),
+                $this->filename($quote, $payment),
+                "Olá, {$this->firstName($quote)}! Segue o recibo *nº {$data['number']}* da {$company->name}: *{$this->brl($data['amount'])}* recebidos, referente ao pedido *#{$quote->id}*. Obrigado!"
+            );
+
+            return ['sent' => true, 'reason' => null];
+        } catch (\Throwable $e) {
+            Log::warning("Recibo não enviado pelo WhatsApp (venda {$quote->id}): ".$e->getMessage());
+
+            return ['sent' => false, 'reason' => 'failed'];
+        }
+    }
+
+    /** Resumo do recibo para o WhatsApp do lojista (wa.me), quando o envio automático não dá. */
+    public function summaryText(Quote $quote, ?QuotePayment $payment = null): string
+    {
+        $data = $this->data($quote, $payment);
+        $lines = [
+            "Olá, {$this->firstName($quote)}! Segue o recibo *nº {$data['number']}* da {$quote->company->name}:",
+            '',
+            "Recebemos *{$this->brl($data['amount'])}* referente ao pedido *#{$quote->id}*.",
+        ];
+        foreach ($data['rows'] as $row) {
+            $lines[] = "• {$row['date']} — {$row['method']}: ".($row['amount'] < 0 ? '- ' : '').$this->brl(abs($row['amount']));
+        }
+        $lines[] = '';
+        $lines[] = $data['remaining'] > 0 ? "Saldo a pagar: {$this->brl($data['remaining'])}" : 'Pedido quitado.';
+        $lines[] = '';
+        $lines[] = 'Obrigado pela preferência!';
+
+        return implode("\n", $lines);
+    }
+
+    private function firstName(Quote $quote): string
+    {
+        return explode(' ', trim((string) $quote->customer?->name))[0] ?: 'cliente';
+    }
+
+    private function brl(float $value): string
+    {
+        return 'R$ '.number_format($value, 2, ',', '.');
     }
 
     /** Tudo o que o layout precisa, já formatado. */

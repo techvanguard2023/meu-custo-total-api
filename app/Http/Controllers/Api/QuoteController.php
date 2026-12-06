@@ -283,6 +283,32 @@ class QuoteController extends Controller
     }
 
     /**
+     * POST /quotes/{quote}/receipt/whatsapp {payment?} — manda o recibo em PDF pelo WhatsApp da loja. Sem como
+     * enviar, devolve o motivo, o telefone e um resumo para a tela abrir o WhatsApp do lojista (wa.me).
+     */
+    public function sendReceiptWhatsApp(Request $request, Quote $quote, PaymentReceipts $receipts)
+    {
+        $this->authorizeCompany($request, $quote);
+
+        $payment = null;
+        if ($request->filled('payment')) {
+            $payment = QuotePayment::where('quote_id', $quote->id)->find((int) $request->input('payment'));
+            abort_unless($payment, 404, 'Pagamento não encontrado nesta venda.');
+        }
+        if ($reason = $receipts->refusal($quote, $payment)) {
+            abort(422, $reason);
+        }
+
+        $result = $receipts->sendWhatsApp($quote, $payment);
+        $digits = preg_replace('/\D/', '', (string) $quote->customer?->phone);
+
+        return response()->json($result + [
+            'phone' => $digits === '' ? null : (strlen($digits) <= 11 ? '55'.$digits : $digits),
+            'text' => $receipts->summaryText($quote, $payment),
+        ]);
+    }
+
+    /**
      * POST /quotes/{quote}/whatsapp — botão "Enviar no WhatsApp": manda o PDF do orçamento (sem custos nem lucro)
      * pelo WhatsApp da loja. Sem como enviar, devolve o motivo, o telefone e um resumo para a tela abrir o WhatsApp
      * do lojista (wa.me) com a mensagem pronta.

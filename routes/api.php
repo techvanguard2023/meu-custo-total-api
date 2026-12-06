@@ -422,6 +422,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/quotes/{quote}/pdf', [QuoteController::class, 'pdf']);
             // Recibo de pagamento em PDF: do total recebido ou de um pagamento (?payment=ID)
             Route::get('/quotes/{quote}/receipt', [QuoteController::class, 'receipt']);
+            Route::post('/quotes/{quote}/receipt/whatsapp', [QuoteController::class, 'sendReceiptWhatsApp'])->middleware('throttle:20,1');
             // Enviar o orçamento (PDF sem custos) pelo WhatsApp da loja; sem conexão, volta o resumo para o wa.me
             Route::post('/quotes/{quote}/whatsapp', [QuoteController::class, 'sendWhatsApp'])->middleware('throttle:20,1');
             // Entrega dividida: entregar o que já está pronto (o pedido continua um só)

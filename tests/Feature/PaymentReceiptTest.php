@@ -8,8 +8,11 @@ use App\Models\Quote;
 use App\Models\QuotePayment;
 use App\Models\User;
 use App\Services\PaymentReceipts;
+use App\Services\WahaClient;
 use App\Support\MoneyInWords;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 /** Recibo de pagamento em PDF (venda inteira ou um pagamento) e os dados do emitente em Configurações. */
@@ -131,6 +134,56 @@ class PaymentReceiptTest extends TestCase
         $other = Company::create(['name' => 'Outra Loja', 'slug' => 'outra-loja', 'plan' => Company::PLAN_PRO]);
         $stranger = User::factory()->create(['company_id' => $other->id]);
         $this->as($stranger)->getJson("/api/v1/quotes/{$paid->id}/receipt")->assertForbidden();
+    }
+
+    public function test_whatsapp_without_connection_returns_summary(): void
+    {
+        $quote = $this->sale(40);
+
+        $res = $this->as($this->owner)->postJson("/api/v1/quotes/{$quote->id}/receipt/whatsapp")->assertOk()
+            ->assertJsonPath('sent', false)->assertJsonPath('reason', 'not_connected')->assertJsonPath('phone', '5521988887777');
+
+        $text = $res->json('text');
+        $this->assertStringContainsString("recibo *nº {$quote->id}* da Doce Ateliê", $text);
+        $this->assertStringContainsString('Recebemos *R$ 40,00*', $text);
+        $this->assertStringContainsString('Saldo a pagar: R$ 50,00', $text);
+        $this->assertStringNotContainsString('31,40', $text);
+    }
+
+    public function test_whatsapp_sends_pdf_of_one_payment(): void
+    {
+        Storage::fake('public');
+        $this->company->update(['whatsapp_session_name' => 'loja-doce']);
+        $quote = $this->sale(40);
+        $quote->update(['amount_paid' => 90]);
+        $second = QuotePayment::where('quote_id', $quote->id)->orderByDesc('id')->first();
+
+        $this->mock(WahaClient::class, function (MockInterface $m) use ($quote) {
+            $m->shouldReceive('isConfigured')->andReturnTrue();
+            $m->shouldReceive('getSession')->with('loja-doce')->andReturn(['status' => 'WORKING']);
+            $m->shouldReceive('chatIdFor')->with('loja-doce', '21988887777')->andReturn('5521988887777@c.us');
+            $m->shouldReceive('sendFile')->once()->withArgs(fn ($session, $chat, $url, $filename, $caption) => $chat === '5521988887777@c.us'
+                && str_contains($url, "receipts/pdf/{$quote->id}-") && $filename === "recibo-{$quote->id}-2.pdf"
+                && str_contains($caption, "*nº {$quote->id}-2*") && str_contains($caption, '*R$ 50,00* recebidos'));
+        });
+
+        $this->as($this->owner)->postJson("/api/v1/quotes/{$quote->id}/receipt/whatsapp", ['payment' => $second->id])
+            ->assertOk()->assertJsonPath('sent', true)->assertJsonPath('reason', null);
+        $this->assertCount(1, Storage::disk('public')->files('receipts/pdf'));
+    }
+
+    public function test_whatsapp_refusals(): void
+    {
+        $unpaid = $this->sale();
+        $this->as($this->owner)->postJson("/api/v1/quotes/{$unpaid->id}/receipt/whatsapp")->assertStatus(422);
+
+        $paid = $this->sale(90);
+        $production = User::factory()->create(['company_id' => $this->company->id, 'role' => User::ROLE_PRODUCTION]);
+        $this->as($production)->postJson("/api/v1/quotes/{$paid->id}/receipt/whatsapp")->assertForbidden();
+
+        $paid->customer->update(['phone' => null]);
+        $this->as($this->owner)->postJson("/api/v1/quotes/{$paid->id}/receipt/whatsapp")->assertOk()
+            ->assertJsonPath('reason', 'no_phone')->assertJsonPath('phone', null);
     }
 
     public function test_receipt_settings(): void
