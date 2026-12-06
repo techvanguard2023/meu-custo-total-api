@@ -46,20 +46,52 @@ class OfferController extends Controller
             'ai_enabled' => app(OfferTextAi::class)->isConfigured(),
             'summary' => $metrics->summary($company),
             'sales_window_hours' => OfferMetrics::SALES_WINDOW_HOURS,
-            'posts' => $posts->map(fn (OfferPost $p) => [
-                    'id' => $p->id,
-                    'product_name' => $p->product_name,
-                    'origin' => $p->origin,
-                    'created_at' => $p->created_at?->toIso8601String(),
-                    'metrics' => $numbers[$p->id] ?? null,
-                    'deliveries' => $p->deliveries->map(fn ($d) => [
-                        'target' => $d->target_label,
-                        'status' => $d->status,
-                        'error' => $d->error,
-                        'sent_at' => $d->sent_at?->toIso8601String(),
-                    ])->values(),
-                ])->values(),
+            'posts' => $posts->map(fn (OfferPost $p) => $this->postPayload($p, $numbers))->values(),
         ]);
+    }
+
+    /**
+     * GET /offers/posts?type=store|affiliate&page=N — histórico de envios de uma aba (ofertas da loja ou achadinhos),
+     * 10 por página, com cliques e pedidos de cada envio.
+     */
+    public function posts(Request $request, OfferMetrics $metrics)
+    {
+        $this->requirePro($request, 'Grupos de ofertas');
+        $data = $request->validate([
+            'type' => ['required', Rule::in(['store', 'affiliate'])],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $company = $request->user()->company;
+
+        $page = OfferPost::where('company_id', $company->id)
+            ->where('origin', $data['type'] === 'affiliate' ? 'like' : 'not like', 'affiliate%')
+            ->with('deliveries')
+            ->latest('id')
+            ->paginate(\App\Http\Controllers\Api\AffiliateOfferController::PER_PAGE, ['*'], 'page', (int) ($data['page'] ?? 1));
+        $posts = collect($page->items());
+        $numbers = $metrics->forPosts($company, $posts);
+
+        return response()->json([
+            'posts' => $posts->map(fn (OfferPost $p) => $this->postPayload($p, $numbers))->values(),
+            'pagination' => \App\Http\Controllers\Api\AffiliateOfferController::pagination($page),
+        ]);
+    }
+
+    private function postPayload(OfferPost $p, array $numbers): array
+    {
+        return [
+            'id' => $p->id,
+            'product_name' => $p->product_name,
+            'origin' => $p->origin,
+            'created_at' => $p->created_at?->toIso8601String(),
+            'metrics' => $numbers[$p->id] ?? null,
+            'deliveries' => $p->deliveries->map(fn ($d) => [
+                'target' => $d->target_label,
+                'status' => $d->status,
+                'error' => $d->error,
+                'sent_at' => $d->sent_at?->toIso8601String(),
+            ])->values(),
+        ];
     }
 
     /** Canais que a loja já administra no WhatsApp (pra usar um existente em vez de criar outro). */

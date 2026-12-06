@@ -594,6 +594,8 @@ Route::prefix('v1')->group(function () {
             // Grupos e canais de ofertas no WhatsApp (Pro, só o dono)
             Route::get('/offers', [OfferController::class, 'index']);
             Route::get('/offers/channels', [OfferController::class, 'channels']);
+            // Histórico de envios paginado (aba da loja ou dos achadinhos)
+            Route::get('/offers/posts', [OfferController::class, 'posts']);
             // Telegram (bot da loja): conexão e os grupos/canais em que ele está
             Route::get('/telegram', [\App\Http\Controllers\Api\TelegramController::class, 'show']);
             Route::post('/telegram', [\App\Http\Controllers\Api\TelegramController::class, 'connect'])->middleware('throttle:10,1');

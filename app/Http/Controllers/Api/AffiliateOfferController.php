@@ -37,26 +37,43 @@ class AffiliateOfferController extends Controller
 
     public function __construct(private OfferPublisher $publisher, private AffiliateLinkReader $reader) {}
 
+    /** Itens por página nas listas de achadinhos */
+    public const PER_PAGE = 10;
+
+    /** Paginação no formato que a tela usa */
+    public static function pagination(\Illuminate\Pagination\LengthAwarePaginator $page): array
+    {
+        return [
+            'page' => $page->currentPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+            'last_page' => $page->lastPage(),
+        ];
+    }
+
     public function index(Request $request)
     {
         $this->requirePro($request, self::FEATURE);
         $company = $request->user()->company;
 
-        $offers = AffiliateOffer::where('company_id', $company->id)
+        $data = $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
+        $page = AffiliateOffer::where('company_id', $company->id)
             ->orderByDesc('active')
             ->latest('id')
-            ->get();
+            ->paginate(self::PER_PAGE, ['*'], 'page', (int) ($data['page'] ?? 1));
+        $offers = collect($page->items());
+        $ids = $offers->pluck('id');
 
         // Cliques de todas as vezes que cada achadinho saiu (uma consulta só)
         $clicks = DB::table('offer_clicks')
             ->join('offer_posts', 'offer_posts.id', '=', 'offer_clicks.offer_post_id')
             ->where('offer_posts.company_id', $company->id)
-            ->whereNotNull('offer_posts.affiliate_offer_id')
+            ->whereIn('offer_posts.affiliate_offer_id', $ids)
             ->selectRaw('offer_posts.affiliate_offer_id AS offer_id, COUNT(*) AS total, COUNT(DISTINCT offer_clicks.visitor_hash) AS people')
             ->groupBy('offer_posts.affiliate_offer_id')
             ->get()
             ->keyBy('offer_id');
-        $sends = OfferPost::where('company_id', $company->id)->whereNotNull('affiliate_offer_id')
+        $sends = OfferPost::where('company_id', $company->id)->whereIn('affiliate_offer_id', $ids)
             ->selectRaw('affiliate_offer_id, COUNT(*) AS total')->groupBy('affiliate_offer_id')->pluck('total', 'affiliate_offer_id');
 
         return response()->json([
@@ -66,6 +83,7 @@ class AffiliateOfferController extends Controller
                 'clicks' => (int) ($clicks[$o->id]->total ?? 0),
                 'unique_clicks' => (int) ($clicks[$o->id]->people ?? 0),
             ])->values(),
+            'pagination' => self::pagination($page),
             'marketplaces' => AffiliateOffer::MARKETPLACES,
             'ai_enabled' => app(OfferTextAi::class)->isConfigured(),
             'max_bulk' => self::MAX_BULK,
