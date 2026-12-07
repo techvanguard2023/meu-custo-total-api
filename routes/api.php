@@ -487,6 +487,8 @@ Route::prefix('v1')->group(function () {
             Route::patch('/quotes/{quote}/payment', [QuoteController::class, 'updatePayment']);
             Route::patch('/quotes/{quote}/delivery', [QuoteController::class, 'updateDelivery']);
             Route::patch('/quotes/{quote}/notes', [QuoteController::class, 'updateNotes']);
+            // Venda feita sem cliente (Caixa): põe o cliente depois, para mandar o recibo
+            Route::patch('/quotes/{quote}/customer', [QuoteController::class, 'assignCustomer']);
             // Agenda (Pro): entregas por período + atrasadas
             Route::get('/agenda', [AgendaController::class, 'index']);
             Route::get('/agenda/availability', [DeliveryDatesController::class, 'availability']);

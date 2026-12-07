@@ -33,6 +33,7 @@ class StoreActivity
         'quote.deleted' => ['sales', 'excluiu o orçamento {s}'],
         'quote.payment' => ['sales', 'mudou o recebimento da venda {s}'],
         'quote.quick_sale' => ['sales', 'fez a venda {s} no Caixa'],
+        'quote.customer' => ['sales', 'pôs o cliente na venda {s}'],
         'product.created' => ['products', 'cadastrou o produto {s}'],
         'product.updated' => ['products', 'alterou o produto {s}'],
         'product.deleted' => ['products', 'excluiu o produto {s}'],

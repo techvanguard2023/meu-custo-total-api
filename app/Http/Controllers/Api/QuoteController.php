@@ -1015,6 +1015,27 @@ class QuoteController extends Controller
      * Anotação interna do pedido (a "Observação"): pode ser escrita e corrigida a qualquer momento, inclusive depois de
      * aprovado — só ela muda, nada do cálculo. Não aparece no PDF nem na visão do cliente.
      */
+    /**
+     * PATCH /quotes/{quote}/customer {customer_id} — põe o cliente numa venda feita sem cliente (Caixa: "cadastrar o
+     * cliente" depois de finalizar, para mandar o recibo). Só em venda que ainda não tem cliente: trocar o cliente de
+     * uma venda não é isto. O cashback da compra entra como se ele tivesse sido escolhido na hora.
+     */
+    public function assignCustomer(Request $request, Quote $quote, Cashback $cashback)
+    {
+        $this->authorizeCompany($request, $quote);
+
+        $data = $request->validate(['customer_id' => ['required', 'integer']]);
+        $customer = $request->user()->company->customers()->findOrFail($data['customer_id']);
+        abort_if($quote->customer_id !== null, 422, 'Esta venda já tem cliente.');
+        abort_if($quote->status === Quote::STATUS_CANCELLED || $quote->cancelled_at !== null, 422, 'Esta venda foi cancelada.');
+
+        $quote->forceFill(['customer_id' => $customer->id])->save();
+        $cashback->creditPurchase($quote->fresh());
+        StoreActivity::record($request, 'quote.customer', $quote, meta: ['customer' => $customer->name]);
+
+        return response()->json($quote->fresh()->load('customer'));
+    }
+
     public function updateNotes(Request $request, Quote $quote)
     {
         $this->authorizeCompany($request, $quote);
