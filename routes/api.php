@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\CouponAutomationController;
 use App\Http\Controllers\Api\CouponController;
 use App\Http\Controllers\Api\OfferController;
 use App\Http\Controllers\Api\OfferConsentController;
+use App\Http\Controllers\Api\SaleSlipController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\WhatsAppConnectionController;
@@ -431,6 +432,8 @@ Route::prefix('v1')->group(function () {
             // Recibo de pagamento em PDF: do total recebido ou de um pagamento (?payment=ID)
             Route::get('/quotes/{quote}/receipt', [QuoteController::class, 'receipt']);
             Route::post('/quotes/{quote}/receipt/whatsapp', [QuoteController::class, 'sendReceiptWhatsApp'])->middleware('throttle:20,1');
+            // Cupom não fiscal (bobina 58/80 mm): os dados para a tela imprimir
+            Route::get('/sale-slip', [SaleSlipController::class, 'show']);
             // Enviar o orçamento (PDF sem custos) pelo WhatsApp da loja; sem conexão, volta o resumo para o wa.me
             Route::post('/quotes/{quote}/whatsapp', [QuoteController::class, 'sendWhatsApp'])->middleware('throttle:20,1');
             // Entrega dividida: entregar o que já está pronto (o pedido continua um só)

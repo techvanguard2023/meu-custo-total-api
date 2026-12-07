@@ -408,7 +408,14 @@ class SettingsController extends Controller
                     $fail('O CPF de quem assina tem 11 números.');
                 }
             }],
+            // Cupom não fiscal do Caixa
+            'slip_paper_width' => ['sometimes', 'integer', Rule::in(\App\Services\SaleSlip::WIDTHS)],
+            'slip_footer' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'slip_show_qr' => ['sometimes', 'boolean'],
+            'slip_auto_print' => ['sometimes', 'boolean'],
         ], [
+            'slip_paper_width.in' => 'A bobina tem 58 ou 80 mm.',
+            'slip_footer.max' => 'A mensagem do rodapé pode ter até 200 letras.',
             'receipt_signer_name.max' => 'O nome de quem assina pode ter até 120 letras.',
             'receipt_signer_role.max' => 'O cargo pode ter até 80 letras.',
         ]);
@@ -439,6 +446,17 @@ class SettingsController extends Controller
         if (array_key_exists('receipt_signer_tax_id', $data)) {
             $changes['receipt_signer_tax_id'] = ($digits = preg_replace('/\D/', '', (string) $data['receipt_signer_tax_id'])) === '' ? null : $digits;
         }
+        if (array_key_exists('slip_paper_width', $data)) {
+            $changes['slip_paper_width'] = (int) $data['slip_paper_width'];
+        }
+        if (array_key_exists('slip_footer', $data)) {
+            $changes['slip_footer'] = $clean($data['slip_footer']);
+        }
+        foreach (['slip_show_qr', 'slip_auto_print'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $changes[$field] = (bool) $data[$field];
+            }
+        }
         // Assinatura de pessoa precisa do nome dela (é o que sai embaixo da linha)
         $type = $changes['receipt_signer_type'] ?? $company->receipt_signer_type;
         $name = array_key_exists('receipt_signer_name', $changes) ? $changes['receipt_signer_name'] : $company->receipt_signer_name;
@@ -465,6 +483,9 @@ class SettingsController extends Controller
             'receipt_signer_name' => $company->receipt_signer_name,
             'receipt_signer_role' => $company->receipt_signer_role,
             'receipt_signer_tax_id' => $company->receipt_signer_tax_id,
+            // Cupom não fiscal do Caixa
+            ...\App\Services\SaleSlip::settings($company),
+            'catalog_active' => $company->hasCatalogActive(),
         ];
     }
 
