@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\CouponAutomationController;
 use App\Http\Controllers\Api\CouponController;
 use App\Http\Controllers\Api\OfferController;
+use App\Http\Controllers\Api\OfferConsentController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\WhatsAppConnectionController;
@@ -336,6 +337,10 @@ Route::prefix('v1')->group(function () {
             Route::get('/customers/{customer}/profile', [CustomerController::class, 'profile']);
             // Recibo de várias vendas do cliente juntas (PDF e WhatsApp)
             Route::get('/customers/{customer}/receipt', [CustomerController::class, 'receipt']);
+            // Aceite dos grupos de ofertas (ver App\Services\OfferConsent)
+            Route::get('/offer-consent', [OfferConsentController::class, 'info']);
+            Route::post('/customers/{customer}/offer-consent', [OfferConsentController::class, 'update'])->middleware('throttle:30,1');
+            Route::post('/customers/{customer}/offer-invite', [OfferConsentController::class, 'invite'])->middleware('throttle:20,1');
             Route::post('/customers/{customer}/receipt/whatsapp', [CustomerController::class, 'sendReceiptWhatsApp'])->middleware('throttle:20,1');
             Route::post('/customers/{customer}/instagram-invite', [CustomerController::class, 'instagramInvite']);
             Route::get('/customers/{customer}/telegram', [\App\Http\Controllers\Api\TelegramCustomersController::class, 'customerShow']);
@@ -478,6 +483,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/whatsapp/handoffs/{phone}', [WhatsAppHandoffController::class, 'show']);
             // Bot: saldo de cashback de quem está conversando
             Route::get('/whatsapp/cashback/{phone}', [CustomerController::class, 'cashbackByPhone']);
+            // Bot: aceite do grupo de ofertas de quem está conversando (consultar e registrar a resposta)
+            Route::get('/whatsapp/offer-consent/{phone}', [OfferConsentController::class, 'botShow']);
+            Route::post('/whatsapp/offer-consent', [OfferConsentController::class, 'botStore'])->middleware('throttle:60,1');
             // Bot: conversa que veio do QR de um expositor (mensagem pronta com "Expositor CODIGO")
             Route::post('/whatsapp/display-contacts', [DisplayController::class, 'qrContact']);
             Route::delete('/whatsapp/handoffs/{phone}', [WhatsAppHandoffController::class, 'destroy']);

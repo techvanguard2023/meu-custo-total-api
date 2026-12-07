@@ -13,7 +13,19 @@ class Customer extends Model
     protected $casts = [
         'referral_rewarded_at' => 'datetime',
         'promo_opt_out' => 'boolean',
+        'offer_consent_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // O aceite do grupo de ofertas é do número: trocou o telefone, volta a "não respondeu"
+        static::updated(function (Customer $customer) {
+            if ($customer->wasChanged('phone') && $customer->offer_consent_status !== null
+                && self::phoneKey($customer->getOriginal('phone')) !== self::phoneKey($customer->phone)) {
+                app(\App\Services\OfferConsent::class)->record($customer, null, 'phone_changed');
+            }
+        });
+    }
 
     /**
      * Chave pra reconhecer o mesmo telefone escrito de jeitos diferentes:

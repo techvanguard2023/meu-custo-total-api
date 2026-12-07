@@ -21,6 +21,8 @@ class RestrictIntegrationTokens
         ['POST', 'api/v1/whatsapp/handoffs'],
         ['DELETE', 'api/v1/whatsapp/handoffs/{phone}'],
         ['GET', 'api/v1/whatsapp/cashback/{phone}'],
+        ['GET', 'api/v1/whatsapp/offer-consent/{phone}'],
+        ['POST', 'api/v1/whatsapp/offer-consent'],
         ['POST', 'api/v1/whatsapp/display-contacts'],
         ['POST', 'api/v1/quotes/external-order'],
         ['GET', 'api/v1/whatsapp/order-payment'],
