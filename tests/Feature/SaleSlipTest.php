@@ -97,6 +97,41 @@ class SaleSlipTest extends TestCase
         $this->as($sales)->getJson('/api/v1/sale-slip?quotes[]='.$id)->assertOk();
     }
 
+    public function test_pdf_is_a_narrow_receipt_roll(): void
+    {
+        $id = $this->sell();
+
+        $res = $this->as($this->owner)->get('/api/v1/sale-slip/pdf?quotes[]='.$id)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $body = $res->getContent();
+        $this->assertStringStartsWith('%PDF', $body);
+        // 80 mm de largura (226,77 pt) e altura do conteúdo, bem menor que a folha da primeira passada
+        $this->assertMatchesRegularExpression('/MediaBox \[0\.0+ 0\.0+ 226\.77\d* (\d+\.\d+)\]/', $body);
+        preg_match('/MediaBox \[0\.0+ 0\.0+ 226\.77\d* (\d+\.\d+)\]/', $body, $m);
+        $this->assertLessThan(1000, (float) $m[1]);
+    }
+
+    public function test_whatsapp_send_falls_back_with_the_summary(): void
+    {
+        $id = $this->sell();
+        $this->as($this->owner)->postJson('/api/v1/sale-slip/whatsapp', ['quotes' => [$id]])
+            ->assertOk()
+            ->assertJsonPath('sent', false)
+            ->assertJsonPath('reason', 'no_phone')
+            ->assertJsonPath('phone', null);
+
+        $customer = \App\Models\Customer::create(['company_id' => $this->company->id, 'name' => 'Ana Souza', 'phone' => '21999990000']);
+        \App\Models\Quote::whereKey($id)->update(['customer_id' => $customer->id]);
+        $res = $this->as($this->owner)->postJson('/api/v1/sale-slip/whatsapp', ['quotes' => [$id]])
+            ->assertOk()
+            ->assertJsonPath('reason', 'not_connected')
+            ->assertJsonPath('phone', '5521999990000');
+        $this->assertStringContainsString('Olá, Ana!', $res->json('text'));
+        $this->assertStringContainsString('2 x Vaso: R$ 100,00', $res->json('text'));
+        $this->assertStringContainsString('Não é documento fiscal', $res->json('text'));
+
+        $this->as($this->owner)->putJson('/api/v1/settings/receipt', ['slip_auto_send' => true])->assertOk()->assertJsonPath('slip_auto_send', true);
+    }
+
     public function test_cancelled_sale_is_refused(): void
     {
         $id = $this->sell();

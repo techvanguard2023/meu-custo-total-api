@@ -413,6 +413,7 @@ class SettingsController extends Controller
             'slip_footer' => ['sometimes', 'nullable', 'string', 'max:200'],
             'slip_show_qr' => ['sometimes', 'boolean'],
             'slip_auto_print' => ['sometimes', 'boolean'],
+            'slip_auto_send' => ['sometimes', 'boolean'],
         ], [
             'slip_paper_width.in' => 'A bobina tem 58 ou 80 mm.',
             'slip_footer.max' => 'A mensagem do rodapé pode ter até 200 letras.',
@@ -452,7 +453,7 @@ class SettingsController extends Controller
         if (array_key_exists('slip_footer', $data)) {
             $changes['slip_footer'] = $clean($data['slip_footer']);
         }
-        foreach (['slip_show_qr', 'slip_auto_print'] as $field) {
+        foreach (['slip_show_qr', 'slip_auto_print', 'slip_auto_send'] as $field) {
             if (array_key_exists($field, $data)) {
                 $changes[$field] = (bool) $data[$field];
             }

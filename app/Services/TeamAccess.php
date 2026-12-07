@@ -98,6 +98,8 @@ class TeamAccess
         ['GET', 'offer-consent', self::SALES],
         // Cupom não fiscal da venda (Caixa e lista de vendas)
         ['GET', 'sale-slip', self::SALES],
+        // Cupom não fiscal da venda (Caixa e lista de vendas)
+        ['*', 'sale-slip*', self::SALES],
         ['*', 'product-reviews*', self::SALES],
         // Aprovação de arte: vendas manda a arte pro cliente (o termo da loja, em Configurações, é só do dono)
         ['*', 'quotes/{quote}/art-proofs', self::SALES],
