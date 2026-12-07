@@ -23,6 +23,9 @@ class CouponController extends Controller
 {
     use EnforcesPlanLimits;
 
+    /** Atalhos de cupom no Caixa */
+    private const QUICK_LIMIT = 8;
+
     public function index(Request $request)
     {
         $this->requirePro($request, 'Cupons de desconto');
@@ -39,6 +42,42 @@ class CouponController extends Controller
             ->get()
             // A loja já está carregada: sem isso, cada cupom buscava a mesma loja de novo (validade usa o fuso dela)
             ->map(fn (Coupon $c) => $this->payload($c->setRelation('company', $company), $company));
+    }
+
+    /**
+     * GET /coupons/quick — atalhos do Caixa: os cupons da loja que valem hoje (ligados, na validade, com uso
+     * sobrando; os pessoais e os automáticos ficam de fora), os mais usados nos últimos 30 dias primeiro.
+     */
+    public function quick(Request $request)
+    {
+        $company = $request->user()->company;
+        if (! $company->isPro()) {
+            return response()->json([]);
+        }
+        $today = now($company->timezone ?: 'America/Sao_Paulo')->toDateString();
+
+        return $company->coupons()
+            ->whereNull('automation')
+            ->whereNull('customer_id')
+            ->where('active', true)
+            ->where(fn ($q) => $q->whereNull('starts_on')->orWhereDate('starts_on', '<=', $today))
+            ->where(fn ($q) => $q->whereNull('ends_on')->orWhereDate('ends_on', '>=', $today))
+            ->withCount([
+                'usedQuotes as uses_count',
+                'usedQuotes as recent_uses' => fn ($q) => $q->where('created_at', '>=', now()->subDays(30)),
+            ])
+            ->get()
+            ->filter(fn (Coupon $c) => $c->usage_limit === null || $c->uses_count < $c->usage_limit)
+            ->sortBy([['recent_uses', 'desc'], ['id', 'desc']])
+            ->take(self::QUICK_LIMIT)
+            ->map(fn (Coupon $c) => [
+                'code' => $c->code,
+                'label' => $c->label(),
+                'description' => $c->description,
+                'min_order' => $c->min_order !== null ? (float) $c->min_order : null,
+                'first_purchase_only' => (bool) $c->first_purchase_only,
+            ])
+            ->values();
     }
 
     /** Como o cupom vai sair nos grupos/canais e pra quantos vai — a tela mostra antes de confirmar. */

@@ -96,6 +96,8 @@ class TeamAccess
         ['GET', 'sales-goals', self::SALES],
         ['*', 'customers*', self::SALES],
         ['GET', 'offer-consent', self::SALES],
+        // Atalhos de cupom no Caixa (o cadastro de cupons continua só do dono)
+        ['GET', 'coupons/quick', self::SALES],
         // Cupom não fiscal da venda (Caixa e lista de vendas)
         ['GET', 'sale-slip', self::SALES],
         // Cupom não fiscal da venda (Caixa e lista de vendas)

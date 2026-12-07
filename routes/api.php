@@ -681,6 +681,8 @@ Route::prefix('v1')->group(function () {
             // Cupons de desconto (Pro, só o dono cadastra; a equipe só aplica na venda)
             Route::get('/coupons/automations/reactivation', [CouponAutomationController::class, 'show']);
             Route::put('/coupons/automations/reactivation', [CouponAutomationController::class, 'update']);
+            // Atalhos do Caixa: cupons que valem hoje (a equipe de vendas também vê)
+            Route::get('/coupons/quick', [CouponController::class, 'quick']);
             Route::get('/coupons', [CouponController::class, 'index']);
             Route::post('/coupons', [CouponController::class, 'store']);
             Route::get('/coupons/{coupon}/orders', [CouponController::class, 'orders']);
