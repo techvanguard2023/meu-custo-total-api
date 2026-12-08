@@ -233,6 +233,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/impersonation/stop', [AuthController::class, 'stopImpersonation']);
         Route::get('/announcements', [AdminAnnouncementController::class, 'active']);
         Route::post('/announcements/{announcement}/seen', [AdminAnnouncementController::class, 'seen'])->whereNumber('announcement');
+        Route::post('/announcements/{announcement}/event', [AdminAnnouncementController::class, 'event'])->whereNumber('announcement')->middleware('throttle:120,1');
         // Tours do app (react-joyride): o que cada pessoa ainda precisa ver (App\Services\Tours)
         Route::get('/tours', [ToursController::class, 'index']);
         Route::post('/tours/{tour}/seen', [ToursController::class, 'seen'])->middleware('throttle:60,1');
@@ -259,6 +260,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/announcements', [AdminAnnouncementController::class, 'store']);
             Route::put('/announcements/{announcement}', [AdminAnnouncementController::class, 'update']);
             Route::delete('/announcements/{announcement}', [AdminAnnouncementController::class, 'destroy']);
+            Route::get('/announcements/{announcement}/views', [AdminAnnouncementController::class, 'views'])->whereNumber('announcement');
             // Tours do app (react-joyride): cadastrados aqui, sem deploy
             Route::get('/tours', [AdminTourController::class, 'index']);
             Route::post('/tours', [AdminTourController::class, 'store']);

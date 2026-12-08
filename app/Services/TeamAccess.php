@@ -32,6 +32,7 @@ class TeamAccess
         // Comunicados da plataforma (faixa no app) e sair do "Entrar como": todo mundo
         ['GET', 'announcements', self::ALL],
         ['POST', 'announcements/{announcement}/seen', self::ALL],
+        ['POST', 'announcements/{announcement}/event', self::ALL],
         // Tours do app: cada pessoa da equipe vê os seus
         ['GET', 'tours', self::ALL],
         ['POST', 'tours/*/seen', self::ALL],

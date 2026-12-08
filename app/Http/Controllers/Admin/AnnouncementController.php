@@ -15,7 +15,58 @@ class AnnouncementController extends Controller
     public function index()
     {
         // As mensagens pra uma loja só ficam na ficha da loja
-        return DB::table('platform_announcements')->whereNull('company_id')->latest('id')->get()->map(fn ($row) => $this->present($row));
+        $rows = DB::table('platform_announcements')->whereNull('company_id')->latest('id')->get();
+
+        // Quantas lojas viram / fecharam / clicaram em cada um (platform_announcement_views)
+        $stats = DB::table('platform_announcement_views')
+            ->whereIn('announcement_id', $rows->pluck('id'))
+            ->groupBy('announcement_id')
+            ->selectRaw('announcement_id, COUNT(*) AS seen, COUNT(dismissed_at) AS dismissed, COUNT(clicked_at) AS clicked')
+            ->get()->keyBy('announcement_id');
+        // Lojas que recebem hoje, por plano (o "de Y lojas")
+        $byPlan = $this->audienceCompanies()->groupBy('plan')->selectRaw('plan, COUNT(*) AS total')->pluck('total', 'plan');
+
+        return $rows->map(function ($row) use ($stats, $byPlan) {
+            $s = $stats->get($row->id);
+            $row->stats = [
+                'seen' => (int) ($s->seen ?? 0),
+                'dismissed' => (int) ($s->dismissed ?? 0),
+                'clicked' => (int) ($s->clicked ?? 0),
+                'audience' => (int) ($row->audience === 'all' ? $byPlan->sum() : ($byPlan[$row->audience] ?? 0)),
+            ];
+
+            return $this->present($row);
+        });
+    }
+
+    /** Lojas de um comunicado: quem viu (com quando fechou/clicou) e quem ainda não viu. */
+    public function views(int $announcement)
+    {
+        $row = DB::table('platform_announcements')->whereNull('company_id')->find($announcement);
+        abort_unless($row, 404);
+
+        $seen = DB::table('platform_announcement_views as v')
+            ->join('companies as c', 'c.id', '=', 'v.company_id')
+            ->leftJoin('users as u', 'u.id', '=', 'v.user_id')
+            ->where('v.announcement_id', $announcement)
+            ->orderByDesc('v.seen_at')
+            ->get(['c.id', 'c.name', 'c.plan', 'u.name as user_name', 'v.seen_at', 'v.dismissed_at', 'v.clicked_at'])
+            ->map(function ($v) {
+                foreach (['seen_at', 'dismissed_at', 'clicked_at'] as $column) {
+                    $v->{$column} = $v->{$column} ? Carbon::parse($v->{$column}, 'UTC')->toIso8601String() : null;
+                }
+
+                return $v;
+            });
+
+        $notSeen = $this->audienceCompanies()
+            ->when($row->audience !== 'all', fn ($q) => $q->where('plan', $row->audience))
+            ->whereNotIn('id', $seen->pluck('id'))
+            ->orderBy('name')
+            ->limit(500)
+            ->get(['id', 'name', 'plan']);
+
+        return ['seen' => $seen, 'not_seen' => $notSeen];
     }
 
     public function store(Request $request)
@@ -72,13 +123,61 @@ class AnnouncementController extends Controller
     }
 
     /**
+     * O app conta o que a loja fez com o aviso: seen (apareceu na tela), dismissed (fechou) ou clicked (clicou no link).
+     * Uma linha por loja; cada data fica a da 1ª vez. Fechar uma mensagem só pra esta loja também marca read_at.
+     */
+    public function event(Request $request, int $announcement)
+    {
+        $type = $request->validate(['type' => ['required', Rule::in(['seen', 'dismissed', 'clicked'])]])['type'];
+        $user = $request->user();
+
+        // "Entrar como" (área admin) não conta como a loja ter visto
+        if ($this->impersonating($request) || ! $user->company_id) {
+            return response()->noContent();
+        }
+
+        // Só comunicado que esta loja pode ver (geral do plano dela ou mensagem pra ela)
+        $plan = $user->company?->plan ?? 'free';
+        $row = DB::table('platform_announcements')
+            ->where('id', $announcement)
+            ->where(fn ($q) => $q
+                ->where(fn ($g) => $g->whereNull('company_id')->whereIn('audience', ['all', $plan]))
+                ->orWhere('company_id', $user->company_id))
+            ->first(['id', 'company_id']);
+        if (! $row) {
+            return response()->noContent();
+        }
+
+        $now = now();
+        DB::table('platform_announcement_views')->insertOrIgnore([
+            'announcement_id' => $row->id,
+            'company_id' => $user->company_id,
+            'user_id' => $user->id,
+            'seen_at' => $now,
+        ]);
+        if ($type !== 'seen') {
+            $column = $type === 'dismissed' ? 'dismissed_at' : 'clicked_at';
+            DB::table('platform_announcement_views')
+                ->where('announcement_id', $row->id)
+                ->where('company_id', $user->company_id)
+                ->whereNull($column)
+                ->update([$column => $now]);
+        }
+        if ($type === 'dismissed' && $row->company_id !== null) {
+            DB::table('platform_announcements')->where('id', $row->id)->whereNull('read_at')->update(['read_at' => $now]);
+        }
+
+        return response()->noContent();
+    }
+
+    /**
      * Alguém da loja fechou a mensagem que o admin mandou pra ela: marca como lida (a ficha da loja mostra).
-     * Comunicado geral não é marcado — o fechar dele vale só naquele navegador.
+     * Rota antiga (app aberto antes do /event): o app novo manda event com type=dismissed.
      */
     public function seen(Request $request, int $announcement)
     {
         // "Entrar como" (área admin) não conta como leitura da loja
-        if (str_starts_with((string) $request->user()->currentAccessToken()?->name, 'impersonation:')) {
+        if ($this->impersonating($request)) {
             return response()->noContent();
         }
 
@@ -89,6 +188,17 @@ class AnnouncementController extends Controller
             ->update(['read_at' => now()]);
 
         return response()->noContent();
+    }
+
+    private function impersonating(Request $request): bool
+    {
+        return str_starts_with((string) $request->user()->currentAccessToken()?->name, 'impersonation:');
+    }
+
+    /** Lojas que recebem comunicados hoje: fora as bloqueadas e as marcadas para exclusão. */
+    private function audienceCompanies()
+    {
+        return DB::table('companies')->whereNull('blocked_at')->whereNull('deletion_scheduled_for');
     }
 
     /** Datas com fuso (o banco guarda em UTC, sem fuso): sem isso a tela mostraria o horário deslocado. */
