@@ -20,7 +20,16 @@ class ProductCollection extends Model
         return $this->company_id;
     }
 
-    protected $fillable = ['company_id', 'name', 'slug', 'description', 'banner_path', 'active'];
+    /** Onde a coleção aparece: no catálogo e no Caixa (padrão), só no catálogo ou só no Caixa. */
+    public const CHANNEL_ALL = 'all';
+
+    public const CHANNEL_CATALOG = 'catalog';
+
+    public const CHANNEL_CASHIER = 'cashier';
+
+    public const CHANNELS = [self::CHANNEL_ALL, self::CHANNEL_CATALOG, self::CHANNEL_CASHIER];
+
+    protected $fillable = ['company_id', 'name', 'slug', 'description', 'banner_path', 'active', 'channel'];
 
     protected $casts = [
         'active' => 'boolean',
@@ -45,6 +54,12 @@ class ProductCollection extends Model
         $path = ShareImageGenerator::pathFor($this->banner_path);
 
         return Storage::disk('public')->exists($path) ? Storage::disk('public')->url($path) : null;
+    }
+
+    /** Coleções que aparecem no catálogo público (página, destaque e QR Code). */
+    public function scopeInCatalog($query)
+    {
+        return $query->whereIn('channel', [self::CHANNEL_ALL, self::CHANNEL_CATALOG]);
     }
 
     public function company(): BelongsTo

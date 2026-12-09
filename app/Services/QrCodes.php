@@ -95,7 +95,7 @@ class QrCodes
             QrCode::DEST_PRODUCT => $catalog && ($slug = Product::where('company_id', $company->id)->where('active', true)->where('show_in_catalog', true)->whereKey($qr->destination_id)->value('slug'))
                 ? "{$catalog}?p=".rawurlencode($slug) : null,
             QrCode::DEST_CATEGORY => $catalog ? $this->categoryUrl($company, $catalog, $qr->destination_id) : null,
-            QrCode::DEST_COLLECTION => $catalog && ($slug = ProductCollection::where('company_id', $company->id)->where('active', true)->whereKey($qr->destination_id)->value('slug'))
+            QrCode::DEST_COLLECTION => $catalog && ($slug = ProductCollection::where('company_id', $company->id)->where('active', true)->inCatalog()->whereKey($qr->destination_id)->value('slug'))
                 ? "{$catalog}/promo/".rawurlencode($slug) : null,
             // A mensagem leva o código do QR (como a do expositor): o bot liga o pedido a ele
             QrCode::DEST_WHATSAPP => $this->whatsappUrl($company, trim(trim((string) $qr->whatsapp_message)."\n\n(QR: {$qr->code})")),

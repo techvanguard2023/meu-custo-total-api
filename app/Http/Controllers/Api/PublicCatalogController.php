@@ -373,8 +373,10 @@ class PublicCatalogController extends Controller
             'order_discount_tiers' => $volumePricing ? array_values($company->setting?->order_discount_tiers ?? []) : [],
             // Coleções de campanha (Natal, Réveillon...) ativas e com pelo menos um
             // produto ativo — o dono liga/desliga manualmente em Configurações.
+            // As marcadas "só no Caixa" ficam de fora.
             'collections' => $company->productCollections()
                 ->where('active', true)
+                ->inCatalog()
                 ->with(['products' => fn ($q) => $q->where('active', true)->where('show_in_catalog', true)])
                 ->get()
                 ->filter(fn ($c) => $c->products->isNotEmpty())

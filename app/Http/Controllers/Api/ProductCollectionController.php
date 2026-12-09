@@ -41,11 +41,13 @@ class ProductCollectionController extends Controller
             ],
             'description' => ['nullable', 'string', 'max:500'],
             'active' => ['sometimes', 'boolean'],
+            'channel' => ['sometimes', Rule::in(ProductCollection::CHANNELS)],
         ], [
             'name.unique' => 'Já existe uma coleção com esse nome.',
         ]);
 
         $collection = ProductCollection::create([
+            'channel' => $data['channel'] ?? ProductCollection::CHANNEL_ALL,
             'company_id' => $companyId,
             'name' => trim($data['name']),
             // Gerado uma vez, aqui — nunca a partir do input do cliente, e nunca
@@ -72,6 +74,7 @@ class ProductCollectionController extends Controller
             ],
             'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'active' => ['sometimes', 'boolean'],
+            'channel' => ['sometimes', Rule::in(ProductCollection::CHANNELS)],
         ], [
             'name.unique' => 'Já existe uma coleção com esse nome.',
         ]);
@@ -84,6 +87,9 @@ class ProductCollectionController extends Controller
         }
         if (array_key_exists('active', $data)) {
             $productCollection->active = $data['active'];
+        }
+        if (array_key_exists('channel', $data)) {
+            $productCollection->channel = $data['channel'];
         }
         $productCollection->save();
 
