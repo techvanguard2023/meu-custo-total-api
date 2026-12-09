@@ -130,14 +130,22 @@ class QuoteCalculatorService
         }
 
         $pricedLines = [];
+        // Opções "uma vez no pedido" (ex: criação da arte): uma vez por produto, mesmo em várias linhas (cores)
+        $fees = [];
         foreach ($productLines as $line) {
             $product = $line['product'];
             $variation = $line['variation'] ?? null;
             $lineQty = max(1, (int) $line['quantity']);
 
-            // Opções (acabamento, embalagem...): cada uma soma ao preço e ao custo de cada unidade
+            // Opções (acabamento, embalagem...): as "cada unidade" somam ao preço e ao custo de cada unidade; as
+            // "uma vez no pedido" viram uma linha própria (fora das vendas de expositor, que têm preço fixo)
             $options = $line['options'] ?? [];
             $optionsPrice = OptionPicker::priceDelta($options);
+            if ($display === null) {
+                foreach (OptionPicker::orderOptions($options) as $option) {
+                    $fees[$product->id.':'.$option['id']] ??= ['product' => $product, 'option' => $option];
+                }
+            }
 
             // Preço e custo saem da variação quando houver; em branco lá, herdam do produto.
             $unitCost = ($variation ? $variation->effectiveCost($product) : (float) $product->cost) + OptionPicker::costDelta($options);
@@ -177,7 +185,8 @@ class QuoteCalculatorService
         $orderDiscountPercent = 0.0;
         $orderDiscountMinTotal = null;
         if ($volumeActive) {
-            $subtotal = collect($pricedLines)->sum(fn ($l) => $l['unitPrice'] * $l['lineQty']);
+            $subtotal = collect($pricedLines)->sum(fn ($l) => $l['unitPrice'] * $l['lineQty'])
+                + collect($fees)->sum(fn ($f) => round((float) $f['option']['price_delta'], 2));
             $orderTier = VolumePricing::orderTier($setting?->order_discount_tiers, $subtotal);
             if ($orderTier) {
                 $orderDiscountPercent = (float) $orderTier['percent'];
@@ -209,7 +218,7 @@ class QuoteCalculatorService
                 // pra o pedido, o PDF e as mensagens dizerem exatamente o que foi vendido
                 'name' => ($l['variation'] ? "{$l['product']->name} ({$l['variation']->display_name})" : $l['product']->name)
                     .($l['product']->sale_unit_label ? " — {$l['product']->sale_unit_label}" : '')
-                    .($l['options'] ? ' — '.OptionPicker::text($l['options']) : ''),
+                    .(OptionPicker::text($l['options']) !== '' ? ' — '.OptionPicker::text($l['options']) : ''),
                 'options' => $l['options'],
                 'quantity' => $l['lineQty'],
                 // Pedido mínimo do produto (as variações somam) — as telas avisam quando a venda fica abaixo
@@ -223,6 +232,29 @@ class QuoteCalculatorService
                 'line_cost' => round($lineCost, 2),
                 'line_total' => round($lineTotal, 2),
                 'stock_quantity' => (int) ($l['variation'] ? $l['variation']->stock_quantity : $l['product']->stock_quantity),
+            ];
+        }
+
+        // Taxas "uma vez no pedido": sem faixa por quantidade, mas com o desconto por valor do pedido
+        $feeLinesOut = [];
+        foreach ($fees as $fee) {
+            $regular = round((float) $fee['option']['price_delta'], 2);
+            $price = $orderDiscountPercent > 0 ? round($regular * (1 - $orderDiscountPercent / 100), 2) : $regular;
+            $orderDiscountAmount += $regular - $price;
+            $cost = round((float) $fee['option']['cost_delta'], 2);
+            $productsCost += $cost;
+            $productsTotal += $price;
+            $feeLinesOut[] = [
+                'product_id' => $fee['product']->id,
+                'option' => $fee['option'],
+                'name' => "{$fee['option']['name']} ({$fee['product']->name})",
+                'quantity' => 1,
+                'unit_cost' => $cost,
+                'unit_price' => $price,
+                'regular_unit_price' => $regular,
+                'volume_applied' => $price < $regular,
+                'line_cost' => $cost,
+                'line_total' => $price,
             ];
         }
 
@@ -259,11 +291,19 @@ class QuoteCalculatorService
                 $couponNote = 'Cupom não vale para vendas em marketplace ou expositor.';
             } else {
                 [$couponAmount, $couponNote] = $coupon->discountFor(
-                    array_map(fn ($l, $out) => [
-                        'product' => $l['product'],
-                        'line_total' => $out['line_total'],
-                        'discounted' => $l['inPromotion'] || $out['volume_applied'],
-                    ], $pricedLines, $productLinesOut),
+                    [
+                        ...array_map(fn ($l, $out) => [
+                            'product' => $l['product'],
+                            'line_total' => $out['line_total'],
+                            'discounted' => $l['inPromotion'] || $out['volume_applied'],
+                        ], $pricedLines, $productLinesOut),
+                        // Taxa "uma vez no pedido" conta como do produto dela
+                        ...array_map(fn ($fee, $out) => [
+                            'product' => $fee['product'],
+                            'line_total' => $out['line_total'],
+                            'discounted' => $out['volume_applied'],
+                        ], array_values($fees), $feeLinesOut),
+                    ],
                     $printPrice,
                 );
                 $couponAmount = round(min($couponAmount, $finalPrice), 2);
@@ -287,6 +327,11 @@ class QuoteCalculatorService
             foreach ($pricedLines as $i => $l) {
                 if ($l['inPromotion'] || $productLinesOut[$i]['volume_applied']) {
                     $discountedLinesTotal += $productLinesOut[$i]['line_total'];
+                }
+            }
+            foreach ($feeLinesOut as $out) {
+                if ($out['volume_applied']) {
+                    $discountedLinesTotal += $out['line_total'];
                 }
             }
             $eligible = max(0, $finalPrice - $discountedLinesTotal);
@@ -362,6 +407,8 @@ class QuoteCalculatorService
             'failure_cost' => round($failureCost, 2),
             'print_total_cost' => round($totalCost, 2),
             'products' => $productLinesOut,
+            // Opções cobradas uma vez no pedido (ex: criação da arte): já somadas em products_total/products_cost
+            'fees' => $feeLinesOut,
             'products_cost' => round($productsCost, 2),
             'products_total' => round($productsTotal, 2),
             // Desconto por valor do pedido (Pro): % da faixa atingida e quanto saiu do total

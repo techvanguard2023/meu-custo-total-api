@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\EnforcesPlanLimits;
 use App\Http\Controllers\Controller;
+use App\Models\QuoteItem;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -194,7 +195,7 @@ class ReportController extends Controller
     private function saleCost($sale): float
     {
         $productsCost = $sale->items
-            ->where('type', 'product')
+            ->whereIn('type', ['product', QuoteItem::TYPE_FEE])
             ->sum(fn ($item) => (float) $item->unit_cost * (int) $item->quantity);
 
         return round((float) $sale->subtotal_cost + (float) $sale->failure_cost + $productsCost, 2);

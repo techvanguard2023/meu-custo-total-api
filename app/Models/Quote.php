@@ -137,7 +137,7 @@ class Quote extends Model
      */
     public function totalCost(): float
     {
-        $products = $this->items->where('type', 'product')->sum(fn ($item) => (float) $item->unit_cost * (int) $item->quantity);
+        $products = $this->items->whereIn('type', ['product', QuoteItem::TYPE_FEE])->sum(fn ($item) => (float) $item->unit_cost * (int) $item->quantity);
 
         return round((float) $this->subtotal_cost + (float) $this->failure_cost + $products, 2);
     }
@@ -279,7 +279,8 @@ class Quote extends Model
      */
     public function soldLines(): array
     {
-        $products = $this->items->where('type', 'product');
+        // Produtos e, logo depois, as opções cobradas uma vez no pedido ("Criação da arte (Caneca)")
+        $products = $this->items->whereIn('type', ['product', QuoteItem::TYPE_FEE]);
         $soldMaterials = $this->items->where('type', 'material')->filter(fn ($i) => (float) $i->unit_price > 0);
         $name = trim(explode('|__JSON__|', (string) $this->name)[0]) ?: "Venda #{$this->id}";
         $quantity = max(1, (int) $this->quantity);

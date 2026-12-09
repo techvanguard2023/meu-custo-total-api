@@ -9,6 +9,7 @@ use App\Models\MaterialMovement;
 use App\Models\Printer;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\ProductOption;
 use App\Models\ProductOptionGroup;
 use App\Models\ProductVariation;
 use App\Services\ProductDuplicator;
@@ -255,6 +256,8 @@ class ProductController extends Controller
                     'name' => trim($option['name']),
                     'price_delta' => round((float) ($option['price_delta'] ?? 0), 2),
                     'cost_delta' => round((float) ($option['cost_delta'] ?? 0), 2),
+                    // Cada unidade (padrão) ou uma vez no pedido (ex: criação da arte)
+                    'charge' => ($option['charge'] ?? null) === ProductOption::CHARGE_ORDER ? ProductOption::CHARGE_ORDER : ProductOption::CHARGE_UNIT,
                     'active' => (bool) ($option['active'] ?? true),
                     'position' => $optionPosition,
                 ];
@@ -540,6 +543,7 @@ class ProductController extends Controller
             'option_groups.*.options.*.name' => ['required', 'string', 'max:60'],
             'option_groups.*.options.*.price_delta' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'option_groups.*.options.*.cost_delta' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'option_groups.*.options.*.charge' => ['sometimes', 'nullable', Rule::in(ProductOption::CHARGES)],
             'option_groups.*.options.*.active' => ['sometimes', 'boolean'],
 
             'variations' => ['sometimes', 'array', 'max:50'],

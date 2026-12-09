@@ -227,6 +227,74 @@ class ProductOptionsTest extends TestCase
         ])->assertOk()->assertJsonPath('products.0.name', 'Simples');
     }
 
+    private function productWithArtFee(): array
+    {
+        return $this->product(['option_groups' => [
+            ['name' => 'Extras', 'type' => 'multiple', 'options' => [
+                ['name' => 'Laço', 'price_delta' => 1, 'cost_delta' => 0.5],
+                ['name' => 'Criação da arte', 'price_delta' => 30, 'cost_delta' => 5, 'charge' => 'order'],
+            ]],
+        ]]);
+    }
+
+    public function test_order_option_is_charged_once_per_product_as_its_own_line(): void
+    {
+        $product = $this->productWithArtFee();
+        $arte = $this->optionId($product, 'Criação da arte');
+        $laco = $this->optionId($product, 'Laço');
+        $this->assertSame('order', collect($product['option_groups'][0]['options'])->firstWhere('id', $arte)['charge']);
+        $this->assertSame('unit', collect($product['option_groups'][0]['options'])->firstWhere('id', $laco)['charge']);
+
+        // Duas linhas do mesmo produto com a arte: a arte entra uma vez só, fora do preço da unidade
+        $preview = $this->withToken($this->token)->postJson('/api/v1/quotes/preview', [
+            'name' => 'T', 'quantity' => 1,
+            'products' => [
+                ['product_id' => $product['id'], 'quantity' => 10, 'option_ids' => [$arte, $laco]],
+                ['product_id' => $product['id'], 'quantity' => 5, 'option_ids' => [$arte]],
+            ],
+        ])->assertOk()->json();
+
+        $this->assertSame(31.0, (float) $preview['products'][0]['unit_price']);
+        $this->assertSame('Caneca — Extras: Laço', $preview['products'][0]['name']);
+        $this->assertSame(30.0, (float) $preview['products'][1]['unit_price']);
+        $this->assertSame('Caneca', $preview['products'][1]['name']);
+        $this->assertCount(1, $preview['fees']);
+        $this->assertSame('Criação da arte (Caneca)', $preview['fees'][0]['name']);
+        $this->assertEquals(30.0, $preview['fees'][0]['line_total']);
+        // 10 × 31 + 5 × 30 + 30 = 490; custo 10 × 10,50 + 5 × 10 + 5 = 160
+        $this->assertEquals(490.0, $preview['products_total']);
+        $this->assertEquals(160.0, $preview['products_cost']);
+        $this->assertEquals(490.0, $preview['final_price']);
+    }
+
+    public function test_order_option_becomes_a_fee_item_without_touching_stock(): void
+    {
+        $product = $this->productWithArtFee();
+        $integration = $this->user->createToken('whatsapp-bot')->plainTextToken;
+
+        $this->withToken($integration)->postJson('/api/v1/quotes/external-order', [
+            'customer_name' => 'Maria', 'customer_phone' => '21999990000',
+            'products' => [['product_id' => $product['id'], 'quantity' => 4, 'option_labels' => ['Criação da arte']]],
+        ])->assertSuccessful();
+
+        $quote = \App\Models\Quote::with('items')->latest('id')->firstOrFail();
+        $fee = $quote->items->firstWhere('type', \App\Models\QuoteItem::TYPE_FEE);
+        $this->assertSame('Criação da arte (Caneca)', $fee->description);
+        $this->assertSame(1, $fee->quantity);
+        $this->assertEquals(30.0, (float) $fee->amount);
+        $this->assertEquals(150.0, (float) $quote->final_price);
+        $this->assertSame(
+            [['Caneca', 4, 30.0, 120.0], ['Criação da arte (Caneca)', 1, 30.0, 30.0]],
+            array_map(fn ($l) => [$l['description'], $l['quantity'], (float) $l['unit_price'], (float) $l['amount']], $quote->soldLines())
+        );
+        // Custo: 4 × 10 + 5 da arte
+        $this->assertEquals(45.0, $quote->totalCost());
+
+        // O catálogo mostra como a opção cobra
+        $groups = collect($this->getJson('/api/v1/public/catalog/loja-opcoes')->assertOk()->json('products'))->firstWhere('id', $product['id'])['option_groups'];
+        $this->assertSame(['unit', 'order'], array_column($groups[0]['options'], 'charge'));
+    }
+
     public function test_picker_text_groups_choices(): void
     {
         $this->assertSame(

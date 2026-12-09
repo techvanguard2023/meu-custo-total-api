@@ -1420,7 +1420,7 @@ class QuoteController extends Controller
 
     private function syncProductItems(Quote $quote, array $breakdown): void
     {
-        $quote->items()->where('type', 'product')->delete();
+        $quote->items()->whereIn('type', ['product', QuoteItem::TYPE_FEE])->delete();
 
         foreach ($breakdown['products'] ?? [] as $line) {
             $quote->items()->create([
@@ -1430,6 +1430,20 @@ class QuoteController extends Controller
                 'description' => $line['name'],
                 'type' => 'product',
                 'quantity' => $line['quantity'],
+                'unit_cost' => $line['unit_cost'],
+                'unit_price' => $line['unit_price'],
+                'amount' => $line['line_total'],
+            ]);
+        }
+
+        // Opções "uma vez no pedido" (ex: criação da arte): uma linha cada, sem estoque nem produção
+        foreach ($breakdown['fees'] ?? [] as $line) {
+            $quote->items()->create([
+                'product_id' => $line['product_id'],
+                'options' => [$line['option']],
+                'description' => $line['name'],
+                'type' => QuoteItem::TYPE_FEE,
+                'quantity' => 1,
                 'unit_cost' => $line['unit_cost'],
                 'unit_price' => $line['unit_price'],
                 'amount' => $line['line_total'],

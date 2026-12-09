@@ -10,6 +10,12 @@ class QuoteItem extends Model
     /** Embalagem do pedido (Configurações): só custo e baixa de estoque, nunca aparece como item vendido. */
     public const TYPE_PACKAGING = 'packaging';
 
+    /**
+     * Opção cobrada uma vez no pedido (ex: "Criação da arte" de um produto): linha própria, quantidade 1. product_id
+     * aponta o produto (referência); não mexe em estoque, produção nem entrega (essas olham só o tipo "product").
+     */
+    public const TYPE_FEE = 'fee';
+
     protected $fillable = [
         'quote_id', 'product_id', 'product_variation_id', 'material_id', 'description', 'type',
         'quantity', 'finished_quantity', 'delivered_quantity', 'unit_weight', 'unit_price', 'unit_cost', 'amount',
@@ -17,7 +23,7 @@ class QuoteItem extends Model
     ];
 
     protected $casts = [
-        // Opções escolhidas na venda: [{group, name, price_delta, cost_delta}] — foto do momento da venda
+        // Opções escolhidas na venda: [{group, name, price_delta, cost_delta, charge}] — foto do momento da venda
         'options' => 'array',
         'quantity' => 'integer',
         // Entrega dividida: quanto deste item já foi entregue ao cliente

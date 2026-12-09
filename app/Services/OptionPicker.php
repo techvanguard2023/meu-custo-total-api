@@ -18,7 +18,7 @@ class OptionPicker
     /**
      * @param  array<int, int|string>  $ids     ids de ProductOption
      * @param  array<int, string>  $labels      nomes: "Fosco" ou "Acabamento: Fosco" (sem acento, sem diferenciar maiúscula)
-     * @return array<int, array{id: int, group: string, name: string, price_delta: float, cost_delta: float}>
+     * @return array<int, array{id: int, group: string, name: string, price_delta: float, cost_delta: float, charge: string}>
      *
      * @throws \Symfony\Component\HttpKernel\Exception\HttpException 422 com o que falta (o bot lê a mensagem)
      */
@@ -61,6 +61,7 @@ class OptionPicker
                     'name' => $option->name,
                     'price_delta' => (float) $option->price_delta,
                     'cost_delta' => (float) $option->cost_delta,
+                    'charge' => $option->charge ?: ProductOption::CHARGE_UNIT,
                 ];
             }
         }
@@ -68,21 +69,36 @@ class OptionPicker
         return $snapshot;
     }
 
-    /** Soma do que as opções acrescentam por unidade. */
+    /** Soma do que as opções "cada unidade" acrescentam por unidade (as "uma vez no pedido" ficam de fora). */
     public static function priceDelta(array $snapshot): float
     {
-        return round(array_sum(array_column($snapshot, 'price_delta')), 2);
+        return round(array_sum(array_column(self::unitOptions($snapshot), 'price_delta')), 2);
     }
 
     public static function costDelta(array $snapshot): float
     {
-        return round(array_sum(array_column($snapshot, 'cost_delta')), 2);
+        return round(array_sum(array_column(self::unitOptions($snapshot), 'cost_delta')), 2);
     }
 
-    /** "Acabamento: Fosco · Extras: Laço, Cartão" — o texto que vai no nome do item (pedido, PDF, mensagens). */
+    /** Opções que somam a cada unidade (foto antiga, sem "charge", conta como unidade). */
+    public static function unitOptions(array $snapshot): array
+    {
+        return array_values(array_filter($snapshot, fn ($o) => ($o['charge'] ?? ProductOption::CHARGE_UNIT) !== ProductOption::CHARGE_ORDER));
+    }
+
+    /** Opções cobradas uma vez no pedido (ex: criação da arte): viram uma linha própria (QuoteItem::TYPE_FEE). */
+    public static function orderOptions(array $snapshot): array
+    {
+        return array_values(array_filter($snapshot, fn ($o) => ($o['charge'] ?? ProductOption::CHARGE_UNIT) === ProductOption::CHARGE_ORDER));
+    }
+
+    /**
+     * "Acabamento: Fosco · Extras: Laço, Cartão" — o texto que vai no nome do item (pedido, PDF, mensagens). As opções
+     * "uma vez no pedido" ficam de fora: aparecem na linha delas.
+     */
     public static function text(array $snapshot): string
     {
-        return collect($snapshot)
+        return collect(self::unitOptions($snapshot))
             ->groupBy('group')
             ->map(fn ($rows, $group) => $group.': '.$rows->pluck('name')->implode(', '))
             ->implode(' · ');

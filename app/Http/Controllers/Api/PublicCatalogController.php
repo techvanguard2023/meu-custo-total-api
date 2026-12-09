@@ -8,6 +8,7 @@ use App\Services\CatalogCache;
 use App\Models\Company;
 use App\Models\OfferSeries;
 use App\Models\Product;
+use App\Models\ProductOption;
 use App\Services\CustomerPortal;
 use App\Models\Quote;
 use Illuminate\Http\Request;
@@ -246,7 +247,8 @@ class PublicCatalogController extends Controller
                     'sale_unit_label' => $product->sale_unit_label,
                     'min_quantity' => $product->minimumQuantity(),
                     // Grades de opções (acabamento, embalagem...): o cliente escolhe ao comprar; "price_delta" soma ao preço
-                    // de cada unidade. Grade sem nenhuma opção ativa não aparece (não dá pra escolher nada nela).
+                    // de cada unidade ("charge" unit) ou entra uma vez no pedido ("order", ex: criação da arte).
+                    // Grade sem nenhuma opção ativa não aparece (não dá pra escolher nada nela).
                     'option_groups' => $product->optionGroups
                         ->map(fn ($group) => [
                             'id' => $group->id,
@@ -257,6 +259,7 @@ class PublicCatalogController extends Controller
                                 'id' => $option->id,
                                 'name' => $option->name,
                                 'price_delta' => (float) $option->price_delta,
+                                'charge' => $option->charge ?: ProductOption::CHARGE_UNIT,
                             ])->values(),
                         ])
                         ->filter(fn ($group) => $group['options']->isNotEmpty())
