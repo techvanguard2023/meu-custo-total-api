@@ -371,6 +371,8 @@ class QuoteController extends Controller
      * misturar com o que já sai na hora (Entregue ao Cliente). Só a venda
      * entregue na hora é marcada como paga automaticamente; a de encomenda
      * fica em aberto, pra ser recebida depois do jeito que já existe hoje.
+     * Com `pay_later`, nada é marcado como pago: tudo fica a receber na conta
+     * do cliente (obrigatório nesse caso).
      */
     public function quickSale(Request $request)
     {
@@ -389,6 +391,8 @@ class QuoteController extends Controller
             'name' => ['nullable', 'string', 'max:255'],
             'customer_id' => ['nullable', 'exists:customers,id'],
             'payment_method' => ['nullable', Rule::in(Quote::PAYMENT_METHODS)],
+            // "Vai pagar depois": a venda sai agora e fica a receber na conta do cliente
+            'pay_later' => ['sometimes', 'boolean'],
             'is_courtesy' => ['sometimes', 'boolean'],
             'discount_amount' => ['sometimes', 'numeric', 'min:0'],
             'use_cashback' => ['sometimes', 'boolean'],
@@ -405,7 +409,16 @@ class QuoteController extends Controller
         ]);
 
         $isCourtesy = (bool) ($data['is_courtesy'] ?? false);
-        abort_if(! $isCourtesy && empty($data['payment_method']), 422, 'Selecione a forma de pagamento.');
+        $payLater = (bool) ($data['pay_later'] ?? false);
+        unset($data['pay_later']);
+        abort_if($payLater && ($isCourtesy || ! empty($data['payment_method'])), 422, 'Venda a receber não leva forma de pagamento nem cortesia.');
+        abort_if(! $isCourtesy && ! $payLater && empty($data['payment_method']), 422, 'Selecione a forma de pagamento.');
+        // A receber precisa de dono: sem cliente, ninguém saberia de quem cobrar
+        abort_if(
+            $payLater && ! $request->user()->company->customers()->whereKey($data['customer_id'] ?? 0)->exists(),
+            422,
+            'Escolha o cliente para deixar a venda a receber na conta dele.'
+        );
         abort_if($isCourtesy && ! empty($data['use_cashback']), 422, 'Cortesia não usa cashback.');
         abort_if($isCourtesy && ! empty($data['coupon_code']), 422, 'Cortesia não usa cupom.');
         $data = $this->withCoupon($request, $this->withCashback($request, $data));
@@ -415,7 +428,7 @@ class QuoteController extends Controller
 
         [$readyLines, $backorderLines] = $this->splitByAvailability($productLines);
 
-        $quotes = DB::transaction(function () use ($request, $data, $setting, $isCourtesy, $readyLines, $backorderLines) {
+        $quotes = DB::transaction(function () use ($request, $data, $setting, $isCourtesy, $payLater, $readyLines, $backorderLines) {
             $this->lockCoupon($data['coupon']);
             $created = [];
 
@@ -424,7 +437,7 @@ class QuoteController extends Controller
                 // sob encomenda (se houver) sai pelo preço cheio.
                 $created[] = $this->createQuickSaleQuote(
                     $request, $data, $readyLines, $setting, $isCourtesy,
-                    Quote::PRODUCTION_DELIVERED, payFull: true,
+                    Quote::PRODUCTION_DELIVERED, payFull: ! $payLater,
                 );
             }
 
