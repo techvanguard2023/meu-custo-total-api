@@ -8,8 +8,14 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * API do Instagram com "Login do Instagram" (conta profissional, sem precisar de Página do Facebook).
- * Permissões: instagram_business_basic e instagram_business_content_publish.
+ * API do Instagram, conta profissional (sem precisar de Página do Facebook), em um de dois modos:
+ *  - "Login do Instagram" (apps antigos da Meta): INSTAGRAM_CLIENT_ID/SECRET, token de 60 dias renovável,
+ *    chamadas em graph.instagram.com;
+ *  - "login unificado" (apps criados de 2026 em diante, que não têm mais o Login do Instagram): INSTAGRAM_CONFIG_ID
+ *    com o app do Facebook (FACEBOOK_APP_ID/SECRET). O login passa pelo Facebook, as permissões vêm da configuração
+ *    da Meta (instagram_basic, instagram_content_publish e, para as métricas, instagram_manage_insights), o token é
+ *    de usuário do sistema (não vence) e as chamadas vão para graph.facebook.com.
+ * Com INSTAGRAM_CONFIG_ID preenchido vale o login unificado; trocar de modo pede para as lojas conectarem de novo.
  *
  * Publicar é em dois passos: cria o "container" da mídia (o Instagram baixa a imagem pela URL pública, só JPEG)
  * e depois publica o container. O Instagram não agenda: o agendamento é nosso (social:publish).
@@ -20,13 +26,42 @@ class InstagramApi
 {
     public const SCOPES = 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights';
 
+    /** Permissão sem a qual não dá para publicar no login unificado. */
+    private const UNIFIED_PUBLISH_SCOPE = 'instagram_content_publish';
+
+    public static function unified(): bool
+    {
+        return (bool) config('services.instagram.config_id');
+    }
+
     public static function configured(): bool
     {
+        if (self::unified()) {
+            return (bool) config('services.facebook.app_id') && (bool) config('services.facebook.app_secret');
+        }
+
         return (bool) config('services.instagram.client_id') && (bool) config('services.instagram.client_secret');
+    }
+
+    /** Segredo que assina os avisos da Meta (retirada de acesso e exclusão de dados). */
+    public static function appSecret(): string
+    {
+        return (string) (self::unified() ? config('services.facebook.app_secret') : config('services.instagram.client_secret'));
     }
 
     public function authorizationUrl(string $state): string
     {
+        if (self::unified()) {
+            return 'https://www.facebook.com/'.$this->version().'/dialog/oauth?'.http_build_query([
+                'client_id' => config('services.facebook.app_id'),
+                'config_id' => config('services.instagram.config_id'),
+                'redirect_uri' => $this->redirectUri(),
+                'response_type' => 'code',
+                'override_default_response_type' => 'true',
+                'state' => $state,
+            ]);
+        }
+
         return 'https://www.instagram.com/oauth/authorize?'.http_build_query([
             'client_id' => config('services.instagram.client_id'),
             'redirect_uri' => $this->redirectUri(),
@@ -39,6 +74,10 @@ class InstagramApi
     /** Código da volta → token de longa duração (60 dias). ['access_token', 'expires_in', 'user_id'] */
     public function exchangeCode(string $code): array
     {
+        if (self::unified()) {
+            return $this->exchangeUnified($code);
+        }
+
         $short = $this->check(fn () => Http::asForm()->timeout(30)->post('https://api.instagram.com/oauth/access_token', [
             'client_id' => config('services.instagram.client_id'),
             'client_secret' => config('services.instagram.client_secret'),
@@ -64,6 +103,75 @@ class InstagramApi
             'expires_in' => (int) ($long['expires_in'] ?? 5184000),
             'user_id' => (string) ($short['user_id'] ?? ''),
         ];
+    }
+
+    /**
+     * Login unificado: código → token (de usuário do sistema, normalmente sem vencimento). expires_in null = não vence.
+     * Confere se a configuração da Meta deu a permissão de publicar.
+     */
+    private function exchangeUnified(string $code): array
+    {
+        $appId = (string) config('services.facebook.app_id');
+        $secret = (string) config('services.facebook.app_secret');
+        $data = $this->check(fn () => Http::timeout(30)->get($this->graph('oauth/access_token'), [
+            'client_id' => $appId,
+            'client_secret' => $secret,
+            'redirect_uri' => $this->redirectUri(),
+            'code' => Str::before($code, '#_'),
+        ]));
+        $token = (string) ($data['access_token'] ?? '');
+        if ($token === '') {
+            throw new InstagramException('O Instagram não devolveu o acesso. Tente conectar de novo.');
+        }
+
+        $debug = (array) ($this->check(fn () => Http::timeout(30)->get($this->graph('debug_token'), [
+            'input_token' => $token,
+            'access_token' => $appId.'|'.$secret,
+        ]))['data'] ?? []);
+        $scopes = (array) ($debug['scopes'] ?? []);
+        if ($scopes !== [] && ! in_array(self::UNIFIED_PUBLISH_SCOPE, $scopes, true)) {
+            throw new InstagramException('A permissão para publicar no Instagram não foi concedida. Conecte de novo e aceite todas as permissões.', 10);
+        }
+        $expiresAt = (int) ($debug['expires_at'] ?? 0);
+        $expiresIn = $expiresAt > 0 ? max(0, $expiresAt - time()) : (isset($data['expires_in']) ? (int) $data['expires_in'] : null);
+
+        return ['access_token' => $token, 'expires_in' => $expiresIn ?: null, 'user_id' => ''];
+    }
+
+    /**
+     * Login unificado: perfis do Instagram que a pessoa liberou na tela da Meta (os da carteira de negócios dela;
+     * na falta, os ligados às Páginas). [['user_id', 'username', 'name', 'profile_picture_url'], ...]
+     */
+    public function assignedAccounts(string $token): array
+    {
+        $fields = 'id,username,name,profile_picture_url';
+        $rows = (array) ($this->check(fn () => Http::timeout(30)->get($this->graph('me/assigned_instagram_accounts'), [
+            'fields' => $fields,
+            'limit' => 100,
+            'access_token' => $token,
+        ]))['data'] ?? []);
+
+        if ($rows === []) {
+            try {
+                $pages = (array) ($this->check(fn () => Http::timeout(30)->get($this->graph('me/accounts'), [
+                    'fields' => "instagram_business_account{{$fields}}",
+                    'limit' => 100,
+                    'access_token' => $token,
+                ]))['data'] ?? []);
+                $rows = array_values(array_filter(array_map(fn ($page) => $page['instagram_business_account'] ?? null, $pages)));
+            } catch (InstagramException $e) {
+                if ($e->tokenInvalid()) {
+                    throw $e;
+                }
+            }
+        }
+
+        return array_values(array_filter(array_map(fn ($row) => [
+            'user_id' => (string) ($row['id'] ?? ''),
+            'username' => $row['username'] ?? null,
+            'name' => $row['name'] ?? null,
+            'profile_picture_url' => $row['profile_picture_url'] ?? null,
+        ], $rows), fn ($row) => $row['user_id'] !== ''));
     }
 
     /** Renova o token de longa duração (precisa ter mais de 24h e ainda valer). ['access_token', 'expires_in'] */
@@ -221,7 +329,14 @@ class InstagramApi
 
     private function graph(string $path): string
     {
-        return 'https://graph.instagram.com/'.config('services.instagram.graph_version', 'v23.0').'/'.ltrim($path, '/');
+        $host = self::unified() ? 'https://graph.facebook.com/' : 'https://graph.instagram.com/';
+
+        return $host.$this->version().'/'.ltrim($path, '/');
+    }
+
+    private function version(): string
+    {
+        return (string) (self::unified() ? config('services.facebook.graph_version', 'v23.0') : config('services.instagram.graph_version', 'v23.0'));
     }
 
     /** Executa a chamada e devolve o JSON; erro da Meta vira InstagramException com frase em português. */

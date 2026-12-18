@@ -35,6 +35,7 @@ class InstagramPostsTest extends TestCase
         config([
             'services.instagram.client_id' => 'ig-app',
             'services.instagram.client_secret' => 'ig-secret',
+            'services.instagram.config_id' => null,
             'services.instagram.graph_version' => 'v23.0',
             'services.frontend_url' => 'https://app.test',
         ]);

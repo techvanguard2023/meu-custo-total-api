@@ -12,8 +12,9 @@ use RuntimeException;
 /**
  * Instagram de cada loja (botão "Conectar Instagram" em Integrações), no mesmo jeito do Mercado Pago:
  *  - connectUrl(): "state" de uso único (15 min) ligado à loja e o endereço de autorização do Instagram;
- *  - finish(): na volta, troca o código pelo token de 60 dias e grava a conta (uma por loja);
+ *  - finish(): na volta, troca o código pelo token e grava a conta (uma por loja);
  *  - token(): o acesso válido, renovado quando faltam menos de 10 dias (refreshDue() faz isso todo dia).
+ * No login unificado (InstagramApi::unified) o token não vence e não há o que renovar.
  */
 class InstagramAccounts
 {
@@ -51,10 +52,18 @@ class InstagramAccounts
 
         try {
             $token = $this->api->exchangeCode($code);
-            $me = $this->api->me($token['access_token']);
+            if (InstagramApi::unified()) {
+                // A pessoa escolhe o perfil na tela da Meta; vindo mais de um, fica o primeiro
+                $me = $this->api->assignedAccounts($token['access_token'])[0] ?? null;
+                if (! $me) {
+                    throw new RuntimeException('Nenhum perfil do Instagram foi liberado. Conecte de novo e, na tela da Meta, marque o perfil profissional da loja.');
+                }
+            } else {
+                $me = $this->api->me($token['access_token']);
+            }
         } catch (InstagramException $e) {
             Log::warning("Instagram: conexão da loja {$company->id} falhou: {$e->getMessage()}");
-            throw new RuntimeException('O Instagram não confirmou a conexão. Tente de novo.');
+            throw new RuntimeException($e->metaCode === 10 ? $e->getMessage() : 'O Instagram não confirmou a conexão. Tente de novo.');
         }
 
         if (strtoupper((string) ($me['account_type'] ?? '')) === 'PERSONAL') {
@@ -78,7 +87,7 @@ class InstagramAccounts
             'name' => $me['name'] ?? null,
             'picture_url' => $me['profile_picture_url'] ?? null,
             'access_token' => $token['access_token'],
-            'token_expires_at' => now()->addSeconds($token['expires_in']),
+            'token_expires_at' => $token['expires_in'] ? now()->addSeconds($token['expires_in']) : null,
             'connected_by' => $data['user_id'] ?? null,
             'connected_at' => now(),
             'revoked_at' => null,
@@ -106,7 +115,8 @@ class InstagramAccounts
 
     public function refresh(SocialAccount $account): void
     {
-        if (! $account->isActive()) {
+        // Login unificado não renova: o token de usuário do sistema não vence (se vencer, a loja conecta de novo)
+        if (! $account->isActive() || InstagramApi::unified()) {
             return;
         }
         try {
@@ -157,7 +167,7 @@ class InstagramAccounts
     /** Lê o signed_request que a Meta manda nos avisos (assinado com o segredo do app). Inválido = null. */
     public function parseSignedRequest(?string $signedRequest): ?array
     {
-        return SignedRequest::parse($signedRequest, (string) config('services.instagram.client_secret'));
+        return SignedRequest::parse($signedRequest, InstagramApi::appSecret());
     }
 
     private function stateKey(string $state): string

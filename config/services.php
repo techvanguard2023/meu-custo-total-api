@@ -184,6 +184,9 @@ return [
         'client_id' => env('INSTAGRAM_CLIENT_ID'),
         'client_secret' => env('INSTAGRAM_CLIENT_SECRET'),
         'redirect_uri' => env('INSTAGRAM_REDIRECT_URI'),
+        // Apps novos da Meta (sem "Login do Instagram"): ID da configuração do login unificado em
+        // Casos de uso → API do Instagram → "Configuração da API com login unificado". Usa o app do Facebook.
+        'config_id' => env('INSTAGRAM_CONFIG_ID'),
         'graph_version' => env('INSTAGRAM_GRAPH_VERSION', 'v23.0'),
     ],
 
