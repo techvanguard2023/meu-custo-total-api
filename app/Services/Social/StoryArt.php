@@ -10,8 +10,8 @@ use GdImage;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Arte do story (1080x1920, JPEG) feita sozinha a partir do produto: fundo na cor do catálogo, logo da loja, foto,
- * nome, preço e uma chamada ("Encomende pelo link da bio"). Story publicado pela API não aceita link nem
+ * Arte do story (1080x1920, JPEG) feita sozinha a partir do produto: a foto do produto na tela inteira, logo da loja,
+ * e na frente nome, preço e uma chamada ("Encomende pelo link da bio"). Story publicado pela API não aceita link nem
  * figurinha, por isso a chamada vai escrita na arte.
  *
  * Tudo fica entre y=250 e y=1690: em cima e embaixo o Instagram põe o nome da conta e o campo de resposta.
@@ -39,40 +39,47 @@ class StoryArt extends WhatsAppCardImage
         }
         $product->loadMissing('variations');
 
-        $img = $this->background($company);
+        // Foto do produto na tela inteira, escurecida em cima (logo) e embaixo (texto) para as letras brancas aparecerem
+        $photo = $this->productPhoto($product);
+        if ($photo) {
+            $img = imagecreatetruecolor(self::WIDTH, self::HEIGHT);
+            imagealphablending($img, true);
+            imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
+            $this->cover($img, $photo, 0, 0, self::WIDTH, self::HEIGHT);
+            $this->shade($img, 0, 620, 60, 127);
+            $this->shade($img, 880, 1520, 127, 30);
+            $this->shade($img, 1520, self::HEIGHT, 30, 30);
+        } else {
+            $img = $this->background($company);
+        }
         $white = imagecolorallocate($img, 255, 255, 255);
         $soft = imagecolorallocatealpha($img, 255, 255, 255, 30);
-        $shadow = imagecolorallocatealpha($img, 0, 0, 0, 100);
+        $shadow = imagecolorallocatealpha($img, 0, 0, 0, 70);
         [$r, $g, $b] = $this->hexToRgb($company->catalog_accent_color ?: self::DEFAULT_ACCENT);
         $accent = imagecolorallocate($img, $r, $g, $b);
 
-        $logoBottom = $this->logoAt($img, $company, 250);
-
-        // Foto num cartão branco
-        $card = 720;
-        $cardY = max(430, $logoBottom + 50);
-        $cardX = intdiv(self::WIDTH - $card, 2);
-        $this->roundedRect($img, $cardX + 10, $cardY + 16, $cardX + $card + 10, $cardY + $card + 16, 48, $shadow);
-        $this->roundedRect($img, $cardX, $cardY, $cardX + $card, $cardY + $card, 48, $white);
-        $photo = $this->productPhoto($product);
-        if ($photo) {
-            $this->cover($img, $photo, $cardX + 30, $cardY + 30, $card - 60, $card - 60);
-        } else {
-            $this->centered($img, mb_strtoupper(mb_substr($product->name, 0, 1)), self::font('ExtraBold'), 220, $cardY + 470, $accent);
+        $this->logoAt($img, $company, 250);
+        if (! $photo) {
+            $this->centered($img, mb_strtoupper(mb_substr($product->name, 0, 1)), self::font('ExtraBold'), 320, 1000, $white);
         }
 
-        // Nome (até 2 linhas)
-        $y = $cardY + $card + 100;
+        // Texto na frente da foto, na parte de baixo: nome, preço e chamada, terminando acima do campo de resposta
         $font = self::font('Bold');
-        $size = 54;
-        foreach ($this->wrap($product->name, $font, $size, 920, 2) as $line) {
-            $this->centered($img, $line, $font, $size, $y + 4, $shadow, 3);
-            $this->centered($img, $line, $font, $size, $y, $white);
-            $y += 70;
-        }
-
-        // Preço
+        $size = 62;
+        $lines = $this->wrap($product->name, $font, $size, 940, 2);
         [$regular, $promo, $from] = $this->publisher->prices($company, $product);
+        $cta = trim((string) $cta) !== '' ? trim((string) $cta) : self::DEFAULT_CTA;
+        $height = count($lines) * 80 + ($regular > 0 ? ($promo !== null ? 40 : 0) + 160 : 0) + 60;
+        $y = 1690 - $height;
+
+        foreach ($lines as $line) {
+            $y += 62;
+            $this->centered($img, $line, $font, $size, $y + 4, $shadow, 4);
+            $this->centered($img, $line, $font, $size, $y, $white);
+            $y += 18;
+        }
+        $y += 20;
+
         $money = fn (float $v) => 'R$ '.number_format($v, 2, ',', '.');
         if ($regular > 0) {
             if ($promo !== null) {
@@ -88,15 +95,25 @@ class StoryArt extends WhatsAppCardImage
             }
             $price = ($from && $promo === null ? 'A partir de ' : '').$money($promo ?? $regular);
             $this->pillAt($img, $price, $y, $accent, $this->fitSize($price, self::font('ExtraBold'), 52, 820, 32), self::font('ExtraBold'), 110);
-            $y += 140;
+            $y += 160;
         }
 
-        // Chamada
-        $cta = trim((string) $cta) !== '' ? trim((string) $cta) : self::DEFAULT_CTA;
         $ctaSize = $this->fitSize($cta, self::font('SemiBold'), 38, 940, 26);
-        $this->centered($img, $cta, self::font('SemiBold'), $ctaSize, min(1680, $y + 40), $white);
+        $this->centered($img, $cta, self::font('SemiBold'), $ctaSize, $y + 28, $shadow, 3);
+        $this->centered($img, $cta, self::font('SemiBold'), $ctaSize, $y + 24, $white);
 
         return $this->toJpeg($img);
+    }
+
+    /** Faixa preta em degradê de $y0 a $y1: transparência $from (127 = nada) até $to (0 = preto). */
+    private function shade(GdImage $img, int $y0, int $y1, int $from, int $to): void
+    {
+        $span = max(1, $y1 - $y0);
+        for ($y = $y0; $y < $y1; $y++) {
+            $t = ($y - $y0) / $span;
+            $t = $t * $t * (3 - 2 * $t);
+            imageline($img, 0, $y, self::WIDTH, $y, imagecolorallocatealpha($img, 0, 0, 0, (int) round($from + ($to - $from) * $t)));
+        }
     }
 
     /** Imagem enviada pela loja em 9:16: já em pé = preenche a tela; senão, inteira no meio com o fundo desfocado. */
