@@ -162,6 +162,23 @@ class SocialCarouselReelsMetricsTest extends TestCase
         Storage::disk('public')->assertExists($path);
     }
 
+    public function test_video_dropped_by_the_server_says_why(): void
+    {
+        $this->account(SocialAccount::INSTAGRAM);
+        $tmp = tempnam(sys_get_temp_dir(), 'vid');
+        $tooBig = new UploadedFile($tmp, 'v.mp4', 'video/mp4', UPLOAD_ERR_INI_SIZE, true);
+        $partial = new UploadedFile($tmp, 'v.mp4', 'video/mp4', UPLOAD_ERR_PARTIAL, true);
+
+        $message = $this->as($this->owner)->post('/api/v1/social/posts', ['type' => 'reel', 'video' => $tooBig], ['Accept' => 'application/json'])
+            ->assertStatus(422)->json('errors.video.0');
+        $this->assertNotSame('Envie o vídeo do Reels.', $message);
+        $this->assertStringContainsString('MB', $message);
+
+        $this->as($this->owner)->post('/api/v1/social/posts', ['type' => 'reel', 'video' => $partial], ['Accept' => 'application/json'])
+            ->assertStatus(422)->assertJsonPath('errors.video.0', 'O arquivo não chegou inteiro. Confira a internet e tente de novo.');
+        $this->assertSame(0, SocialPost::count());
+    }
+
     public function test_instagram_carousel_is_published_with_one_container_per_photo(): void
     {
         $this->account(SocialAccount::INSTAGRAM);

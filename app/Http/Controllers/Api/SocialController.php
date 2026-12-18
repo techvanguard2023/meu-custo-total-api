@@ -21,6 +21,7 @@ use App\Services\Social\SocialScheduler;
 use App\Services\Social\StoryArt;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +38,30 @@ class SocialController extends Controller
     use EnforcesPlanLimits;
 
     public function __construct(private InstagramAccounts $instagram, private FacebookAccounts $facebook, private SocialMedia $media) {}
+
+    /**
+     * Arquivo que o PHP descartou antes da validação (acima do limite do servidor, sem pasta temporária, disco cheio):
+     * sem isto a tela só diria "Envie o vídeo", como se nada tivesse sido escolhido.
+     */
+    private function rejectBrokenUpload(Request $request, string $field, int|float $maxMb): void
+    {
+        $file = $request->file($field);
+        if (! $file || $file->isValid()) {
+            return;
+        }
+        $error = $file->getError();
+        $serverMb = (int) ini_get('upload_max_filesize');
+        $message = match ($error) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => $serverMb > 0 && $serverMb < $maxMb
+                ? "O servidor está aceitando arquivos de até {$serverMb} MB (o limite deveria ser {$maxMb} MB). Fale com o suporte."
+                : "O arquivo pode ter até {$maxMb} MB.",
+            UPLOAD_ERR_PARTIAL => 'O arquivo não chegou inteiro. Confira a internet e tente de novo.',
+            default => 'O servidor não conseguiu receber o arquivo agora. Tente de novo em instantes.',
+        };
+        Log::warning("Upload de {$field} recusado pelo PHP (erro {$error}, upload_max_filesize ".ini_get('upload_max_filesize').', post_max_size '.ini_get('post_max_size').').');
+
+        throw ValidationException::withMessages([$field => $message]);
+    }
 
     /** Situação de cada rede para a loja. */
     public function show(Request $request)
@@ -220,6 +245,7 @@ class SocialController extends Controller
         $company = $request->user()->company;
         $type = $request->input('type', SocialPost::TYPE_FEED);
         $videoMb = SocialPost::VIDEO_MAX_KB / 1024;
+        $this->rejectBrokenUpload($request, 'video', $videoMb);
         $data = $request->validate([
             'type' => ['sometimes', Rule::in(SocialPost::TYPES)],
             'networks' => ['sometimes', 'array', 'min:1'],
