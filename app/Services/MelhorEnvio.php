@@ -108,12 +108,12 @@ class MelhorEnvio
             throw new RuntimeException('O Melhor Envio não respondeu agora'.($reason ? " ({$reason})" : '. Tente de novo em instantes.'), $response->status());
         }
 
-        $json = $response->json();
+        $json = $this->services($response->json());
         // Resposta que não é a lista de serviços (ex.: {"message": "..."}): mostra o motivo
-        if (! is_array($json) || (! array_is_list($json) && ! isset($json[0]))) {
-            Log::warning('Melhor Envio: resposta inesperada ('.$fromCep.' → '.$toCep.'): '.Str::limit((string) $response->body(), 1500));
-            $reason = $this->apiMessage($json);
-            throw new RuntimeException('O Melhor Envio não devolveu as opções de envio'.($reason ? ": {$reason}" : '.'));
+        if ($json === null) {
+            Log::warning('Melhor Envio: resposta inesperada ('.$response->status().', '.$fromCep.' → '.$toCep.'): '.Str::limit((string) $response->body(), 1500));
+            $reason = $this->apiMessage($response->json());
+            throw new RuntimeException('O Melhor Envio não devolveu as opções de envio'.($reason ? ": {$reason}" : '. Tente de novo em instantes.'));
         }
 
         $options = [];
@@ -158,6 +158,28 @@ class MelhorEnvio
         return $options;
     }
 
+    /**
+     * A lista de serviços da cotação, aceitando os formatos que a API usa: lista ([{...}, {...}]), objeto com os
+     * serviços por id ({"1": {...}, "2": {...}}) ou dentro de "data". Null quando a resposta não é uma cotação.
+     */
+    private function services(mixed $json): ?array
+    {
+        if (! is_array($json) || $json === []) {
+            return is_array($json) ? [] : null;
+        }
+        if (isset($json['data']) && is_array($json['data'])) {
+            return $this->services($json['data']);
+        }
+        $rows = array_values($json);
+        foreach ($rows as $row) {
+            if (! is_array($row) || ! isset($row['id'])) {
+                return null;
+            }
+        }
+
+        return $rows;
+    }
+
     /** Mensagem de erro da API ("message" e o primeiro item de "errors"), quando houver. */
     private function apiMessage(mixed $json): ?string
     {
@@ -172,8 +194,11 @@ class MelhorEnvio
             $first = reset($json['errors']);
             $parts[] = is_array($first) ? (string) reset($first) : (string) $first;
         }
-        if (! empty($json['error']) && is_string($json['error'])) {
-            $parts[] = $json['error'];
+        if (! empty($json['error'])) {
+            $parts[] = is_string($json['error']) ? $json['error'] : (string) ($json['error']['message'] ?? json_encode($json['error'], JSON_UNESCAPED_UNICODE));
+        }
+        if (! empty($json['error_description']) && is_string($json['error_description'])) {
+            $parts[] = $json['error_description'];
         }
 
         return $parts ? Str::limit(implode(' — ', $parts), 250) : null;

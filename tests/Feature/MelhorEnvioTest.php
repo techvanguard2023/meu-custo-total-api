@@ -253,6 +253,37 @@ class MelhorEnvioTest extends TestCase
             ->assertJsonPath('message', 'O Melhor Envio não devolveu as opções de envio: Complete seu cadastro para cotar.');
     }
 
+    public function test_services_keyed_by_id_or_inside_data_are_read(): void
+    {
+        $this->connect();
+        $this->company->setting()->create(['shipping_rules' => $this->rules()]);
+        $pac = ['id' => 1, 'name' => 'PAC', 'price' => '25.10', 'delivery_time' => 6, 'company' => ['name' => 'Correios']];
+        $sedex = ['id' => 2, 'name' => 'SEDEX', 'price' => '41.90', 'delivery_time' => 2, 'company' => ['name' => 'Correios']];
+        Http::fakeSequence('sandbox.melhorenvio.com.br/api/v2/me/shipment/calculate')
+            ->push(['1' => $pac, '2' => $sedex])
+            ->push(['data' => [$sedex, $pac]]);
+        $product = $this->product();
+
+        foreach (['20040020', '30140071'] as $cep) {
+            $this->postJson('/api/v1/public/catalog/token-frete/shipping-quote', ['cep' => $cep, 'items' => [['product_id' => $product->id, 'quantity' => 1]]])
+                ->assertOk()
+                ->assertJsonCount(2, 'options')
+                ->assertJsonPath('options.0.name', 'PAC');
+        }
+    }
+
+    public function test_error_object_from_api_is_shown(): void
+    {
+        $this->connect();
+        $this->company->setting()->create(['shipping_rules' => $this->rules()]);
+        Http::fake(['sandbox.melhorenvio.com.br/api/v2/me/shipment/calculate' => Http::response(['error' => ['message' => 'Conta sem permissão para cotar.']])]);
+        $product = $this->product();
+
+        $this->postJson('/api/v1/public/catalog/token-frete/shipping-quote', ['cep' => '20040020', 'items' => [['product_id' => $product->id, 'quantity' => 1]]])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'O Melhor Envio não devolveu as opções de envio: Conta sem permissão para cotar.');
+    }
+
     public function test_validation_error_from_api_is_shown(): void
     {
         $this->connect();
