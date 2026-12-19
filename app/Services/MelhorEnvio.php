@@ -159,8 +159,9 @@ class MelhorEnvio
     }
 
     /**
-     * A lista de serviços da cotação, aceitando os formatos que a API usa: lista ([{...}, {...}]), objeto com os
-     * serviços por id ({"1": {...}, "2": {...}}) ou dentro de "data". Null quando a resposta não é uma cotação.
+     * A lista de serviços da cotação. Com uma transportadora só para o trecho, a API devolve o serviço solto
+     * ({"id": 33, "name": ...}) em vez da lista. Também aceita os serviços por id ({"1": {...}}) ou dentro de "data".
+     * Null quando a resposta não é uma cotação.
      */
     private function services(mixed $json): ?array
     {
@@ -169,6 +170,9 @@ class MelhorEnvio
         }
         if (isset($json['data']) && is_array($json['data'])) {
             return $this->services($json['data']);
+        }
+        if (isset($json['id']) && (isset($json['price']) || isset($json['custom_price']) || isset($json['error']))) {
+            return [$json];
         }
         $rows = array_values($json);
         foreach ($rows as $row) {

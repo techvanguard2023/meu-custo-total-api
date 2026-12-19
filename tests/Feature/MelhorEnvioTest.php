@@ -253,6 +253,28 @@ class MelhorEnvioTest extends TestCase
             ->assertJsonPath('message', 'O Melhor Envio não devolveu as opções de envio: Complete seu cadastro para cotar.');
     }
 
+    public function test_single_service_outside_a_list_is_read(): void
+    {
+        $this->connect();
+        $this->company->setting()->create(['shipping_rules' => $this->rules()]);
+        // Formato visto em produção: só a JeT atende o trecho
+        $jet = ['id' => 33, 'name' => 'Standard', 'price' => '99.87', 'custom_price' => '99.87', 'delivery_time' => 17, 'custom_delivery_time' => 17, 'custom_delivery_range' => ['min' => 15, 'max' => 18], 'company' => ['id' => 15, 'name' => 'JeT']];
+        $refused = ['id' => 33, 'name' => 'Standard', 'error' => 'Serviço indisponível para o trecho', 'company' => ['name' => 'JeT']];
+        Http::fakeSequence('sandbox.melhorenvio.com.br/api/v2/me/shipment/calculate')->push($jet)->push($refused);
+        $items = [['product_id' => $this->product()->id, 'quantity' => 1]];
+
+        $this->postJson('/api/v1/public/catalog/token-frete/shipping-quote', ['cep' => '62740000', 'items' => $items])
+            ->assertOk()
+            ->assertJsonCount(1, 'options')
+            ->assertJsonPath('options.0.id', 33)
+            ->assertJsonPath('options.0.company', 'JeT')
+            ->assertJsonPath('options.0.price', 99.87);
+
+        $this->postJson('/api/v1/public/catalog/token-frete/shipping-quote', ['cep' => '20040020', 'items' => $items])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Sem envio para este CEP. JeT Standard: Serviço indisponível para o trecho');
+    }
+
     public function test_services_keyed_by_id_or_inside_data_are_read(): void
     {
         $this->connect();
