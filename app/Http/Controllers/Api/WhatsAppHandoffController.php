@@ -88,7 +88,7 @@ class WhatsAppHandoffController extends Controller
         $record = $this->find($request, $phone);
 
         $number = $this->normalizePhone($phone);
-        if ($this->isBot($request) && ! $record?->isPaused() && strlen($number) >= 8) {
+        if (RestrictIntegrationTokens::isBot($request) && ! $record?->isPaused() && strlen($number) >= 8) {
             $record = $guard->hit($request->user()->company, $number, $record) ?? $record;
         }
 
@@ -103,12 +103,6 @@ class WhatsAppHandoffController extends Controller
         $this->find($request, $phone)?->delete();
 
         return response()->json(['paused' => false, 'paused_until' => null, 'indefinite' => false]);
-    }
-
-    /** A chamada veio do bot (n8n), e não de alguém usando o sistema. */
-    private function isBot(Request $request): bool
-    {
-        return $request->attributes->get('bot_service') || RestrictIntegrationTokens::isIntegration($request->user()->currentAccessToken());
     }
 
     /** Acha a pausa mesmo que o telefone esteja escrito diferente (com/sem 55, com/sem nono dígito). */

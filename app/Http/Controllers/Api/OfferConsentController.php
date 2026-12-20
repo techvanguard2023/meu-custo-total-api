@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\FindsCustomerByPhone;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RestrictIntegrationTokens;
 use App\Models\Customer;
+use App\Services\AiUsage;
 use App\Services\OfferConsent;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -73,10 +75,16 @@ class OfferConsentController extends Controller
         return response()->json($this->invitePayload($customer));
     }
 
-    /** GET /whatsapp/offer-consent/{phone} — bot: situação de quem está conversando e se pode perguntar. */
-    public function botShow(Request $request, string $phone)
+    /**
+     * GET /whatsapp/offer-consent/{phone} — bot: situação de quem está conversando e se pode perguntar.
+     * O n8n chama uma vez por resposta, logo antes da IA: também conta o uso do bot (ver App\Services\AiUsage).
+     */
+    public function botShow(Request $request, string $phone, AiUsage $usage)
     {
         $company = $request->user()->company;
+        if (RestrictIntegrationTokens::isBot($request)) {
+            $usage->botReply($company, $phone);
+        }
         $customer = $this->customerByPhone($request, $phone);
 
         return response()->json([

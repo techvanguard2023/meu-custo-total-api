@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AdminAudit;
+use App\Services\AiUsage;
 use App\Services\PlatformFinance;
 use App\Support\Background;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -58,7 +60,7 @@ class FinanceController extends Controller
                     'fee' => $p->fee !== null ? (float) $p->fee : null,
                     'description' => $p->description,
                     'receipt_url' => $p->receipt_url,
-                    'paid_at' => \Illuminate\Support\Carbon::parse($p->paid_at)->toIso8601String(),
+                    'paid_at' => Carbon::parse($p->paid_at)->toIso8601String(),
                 ]),
             'costs' => DB::table('platform_costs')->orderBy('name')->get(),
             'sources' => [
@@ -71,6 +73,14 @@ class FinanceController extends Controller
                 'payments_total' => DB::table('platform_payments')->count(),
             ],
         ]);
+    }
+
+    /** Uso da IA por loja no mês (padrão: o atual). */
+    public function aiUsage(Request $request, AiUsage $usage)
+    {
+        $data = $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
+
+        return response()->json($usage->month($data['month'] ?? now()->format('Y-m')));
     }
 
     /** "Atualizar agora": busca na Stripe, na OpenAI e a cotação (primeira vez: 13 meses). */

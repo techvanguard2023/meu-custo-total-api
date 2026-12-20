@@ -40,6 +40,12 @@ class RestrictIntegrationTokens
         return $token->name !== 'api' && ! str_starts_with((string) $token->name, 'impersonation:');
     }
 
+    /** A chamada veio do bot (n8n), e não de alguém usando o sistema. */
+    public static function isBot(Request $request): bool
+    {
+        return $request->attributes->get('bot_service') || self::isIntegration($request->user()?->currentAccessToken());
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
         $botService = (bool) $request->attributes->get('bot_service');

@@ -17,7 +17,7 @@ use Throwable;
  */
 class OfferTextAi
 {
-    public function __construct(private OfferPublisher $publisher) {}
+    public function __construct(private OfferPublisher $publisher, private AiUsage $usage) {}
 
     public function isConfigured(): bool
     {
@@ -84,6 +84,8 @@ class OfferTextAi
             Log::warning("Ofertas: IA não respondeu (empresa {$company->id}): {$e->getMessage()}");
             throw ValidationException::withMessages(['ai' => 'A IA não respondeu agora. Tente de novo em instantes.']);
         }
+
+        $this->usage->text($company);
 
         $text = trim((string) ($response->json('text') ?? $response->json('output') ?? ''));
         if ($text === '') {

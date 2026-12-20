@@ -280,6 +280,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/features', [AdminFeatureController::class, 'index']);
             Route::patch('/features', [AdminFeatureController::class, 'update']);
             Route::get('/finance', [AdminFinanceController::class, 'index']);
+            Route::get('/finance/ai-usage', [AdminFinanceController::class, 'aiUsage']);
             Route::post('/finance/sync', [AdminFinanceController::class, 'sync'])->middleware('throttle:3,1');
             Route::post('/finance/costs', [AdminFinanceController::class, 'storeCost']);
             Route::put('/finance/costs/{cost}', [AdminFinanceController::class, 'updateCost']);
