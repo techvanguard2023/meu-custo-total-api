@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\EnforcesPlanLimits;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RestrictIntegrationTokens;
 use App\Models\Customer;
 use App\Models\WhatsappHandoff;
+use App\Services\BotLoopGuard;
 use App\Services\HumanHandoff;
 use Illuminate\Http\Request;
 
@@ -78,11 +80,17 @@ class WhatsAppHandoffController extends Controller
         );
     }
 
-    public function show(Request $request, string $phone)
+    /** O bot consulta aqui a cada mensagem recebida, antes de responder; por isso a trava contra loop fica aqui. */
+    public function show(Request $request, string $phone, BotLoopGuard $guard)
     {
         $this->requirePro($request, 'Conexão com WhatsApp');
 
         $record = $this->find($request, $phone);
+
+        $number = $this->normalizePhone($phone);
+        if ($this->isBot($request) && ! $record?->isPaused() && strlen($number) >= 8) {
+            $record = $guard->hit($request->user()->company, $number, $record) ?? $record;
+        }
 
         return response()->json($record ? $this->payload($record) : ['paused' => false, 'paused_until' => null]);
     }
@@ -95,6 +103,12 @@ class WhatsAppHandoffController extends Controller
         $this->find($request, $phone)?->delete();
 
         return response()->json(['paused' => false, 'paused_until' => null, 'indefinite' => false]);
+    }
+
+    /** A chamada veio do bot (n8n), e não de alguém usando o sistema. */
+    private function isBot(Request $request): bool
+    {
+        return $request->attributes->get('bot_service') || RestrictIntegrationTokens::isIntegration($request->user()->currentAccessToken());
     }
 
     /** Acha a pausa mesmo que o telefone esteja escrito diferente (com/sem 55, com/sem nono dígito). */
